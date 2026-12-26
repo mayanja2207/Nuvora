@@ -2,7 +2,7 @@
 
 This project was imported from [Xtream-hash/NUVORA](https://github.com/Xtream-hash/NUVORA). This repository is a standalone copy; changes to the upstream repository are not synced automatically.
 
-NUVORA is a native Android client for the existing Render-backed messaging service. The browser client and `/adminxtream` remain in the repository for legacy administration and account/data continuity.
+NUVORA is an Android-only messaging app backed by a Render-hosted API. The website does not offer user registration or messaging; `/adminxtream` is the only interactive web dashboard. Existing user accounts, messages, and database records are preserved.
 
 ## Privacy and account behavior
 
@@ -10,22 +10,22 @@ Legacy browser messages and previously stored message history are still plaintex
 
 The native client displays a safety-code fingerprint and gates sending and inbox acknowledgement until the user compares and pins the contact key on-device. Public keys are still initially delivered by the server, and this protocol has not received an independent cryptographic audit; do not treat it as a high-risk-communications guarantee. Do not describe legacy browser messaging as encrypted.
 
-Passwords are salted and hashed with Node.js scrypt. Account tokens remain in the browser's local storage so existing accounts continue working; clearing browser data loses the local session, but users can sign in again with username and password. Older accounts created before passwords were introduced can request admin-reviewed recovery. The administrator must independently verify a user's identity before sharing a single-use recovery code through a trusted channel.
+Passwords are salted and hashed with Node.js scrypt. Android account tokens are stored locally using Android Keystore encryption. Older accounts created before passwords were introduced can request admin-reviewed recovery. The administrator must independently verify a user's identity before sharing a single-use recovery code through a trusted channel.
 
-Users can update their profile photo, create groups with a name and photo, invite members by username, and discover/join groups by searching their names. Group names, photos, and member counts are visible to signed-in users so groups can be found. Group members can send text, images (up to 2 MB), voice recordings (up to 2 MB), and videos (up to 10 MB). Attachment storage is in PostgreSQL; media is not end-to-end encrypted.
+Native users can update their profile photo, create groups with a name and photo, invite members by username, and discover/join groups by searching their names. Native text messages use the encrypted inbox described above. Legacy browser messages and attachment data remain in PostgreSQL, but the browser chat is no longer served; native media messaging is not implemented.
 
 The app administrator can see current online status and account IDs, review and delete messages, send notifications, ban/unban accounts, and reply to user reports. Set `ADMIN_PHONE`, `ADMIN_EMAIL`, and `ADMIN_KEY`; all three must match exactly to create an admin session. Keep all admin secrets in Render environment settings. Admin sessions expire after one hour.
 
-## Run locally
+## Run the API locally
 
 Requirements: Node.js 22+ and PostgreSQL.
 
 1. Create a PostgreSQL database and set `DATABASE_URL`.
 2. Set `ADMIN_PHONE`, `ADMIN_EMAIL`, and `ADMIN_KEY`; use a unique key such as `openssl rand -hex 32`.
 3. Run `npm ci`.
-4. Run `npm start`, then open `http://localhost:3000`.
+4. Run `npm start`. The root page explains that the Android app is required; the admin dashboard is at `http://localhost:3000/adminxtream`.
 
-The server creates its database tables at startup. `npm run dev` restarts the server when files change, and `npm test` runs the validation tests.
+The server creates its database tables at startup. `npm run dev` restarts the server when files change, and `npm test` runs the validation tests. API routes remain available to the Android client. Browser-origin requests to user APIs are rejected.
 
 ## Deploy to Render
 
@@ -35,26 +35,26 @@ The server creates its database tables at startup. `npm run dev` restarts the se
 4. For a database connection that requires TLS, set `DATABASE_SSL` to `true`; keep certificate verification enabled.
 5. Once deployed, visit `/adminxtream` and enter the configured phone number, email, and admin key.
 
-Render's HTTPS URL is required for browser installation of the PWA and secure network transport. `render.yaml` documents the existing Node service build/start and health-check commands; it intentionally does not declare or overwrite database credentials. Keep existing `DATABASE_URL`, `DATABASE_SSL`, and admin secret values in Render's dashboard. Do not commit environment secrets to this repository.
+Render's HTTPS URL is required for secure API transport. `render.yaml` points to this repository and documents the Node service build/start and health-check commands; it intentionally does not declare or overwrite database credentials. Keep existing `DATABASE_URL`, `DATABASE_SSL`, and admin secret values in Render's dashboard. Do not commit environment secrets to this repository.
 
-## Install as an app
+## Get the Android app
 
-Open the HTTPS site in Chrome. If the browser offers native installation, Noor Chat shows an **Install Noor Chat** button that opens the real browser prompt. Otherwise, use Chrome's menu → **Install app** / **Add to Home screen**. The service worker caches only public app shell assets and an offline help page; it never stores API responses, messages, or admin data.
+Open the repository's [Android APK workflow](https://github.com/mayanja2207/Nuvora/actions/workflows/android-apk.yml), select the latest successful run, and download the `nuvora-native-android` artifact. Install the APK on an Android device. Web registration and messaging are not available. Configure the Actions repository variable `NUVORA_API_BASE_URL` to the deployed HTTPS service URL if it differs from the app's default.
 
 ## Android app
 
-The `android/` project is a standalone Kotlin/Jetpack Compose application with application ID `com.nuvora.app`; it has no WebView. Implemented native screens include welcome, registration, sign-in, recovery, chats, direct conversations, contacts, group discovery/create/join, encrypted group text conversations, profile photo, settings/privacy, notifications, channels/calls status, and navigation. Native messaging uses the encrypted temporary inbox APIs, local Room history, delivery/read ticks, presence heartbeats, and WorkManager synchronization.
+The `android/` project is a standalone Kotlin/Jetpack Compose application with application ID `com.nuvora.app`; it has no WebView. Implemented native screens include welcome, registration, sign-in, recovery, chats, direct conversations, contacts, group discovery/create/join, encrypted group text conversations, profile photo, settings/privacy, notifications, channels/calls status, and navigation. Native messaging uses the encrypted temporary inbox APIs, local Room history, delivery/read ticks, presence heartbeats, and WorkManager synchronization. The app requires an HTTPS API base URL; the expected Render URL is `https://nuvora.onrender.com/`. Override it for Android builds with `NUVORA_API_BASE_URL`, including the trailing slash, for example `cd android && gradle -PNUVORA_API_BASE_URL=https://your-service.onrender.com/ assembleDebug`. Verify that `<base-url>/api/health` responds before distributing a build.
 
-Native group text and channel posts are encrypted separately to each current member and stored only in the temporary inbox until each recipient saves them locally; each recipient key must be safety-code verified first. The native client supports public channel discovery/subscription and private-channel invitations. Only owners/admins can publish. Existing browser/group history remains plaintext and is not imported into native chats. Native media, voice/video calls, and FCM push delivery are not implemented; calling remains unavailable and is not simulated. Foreground synchronization polls the HTTPS API; no native WebSocket service is currently exposed. The GitHub Actions workflow builds a debug APK on pushes to `main` and on manual dispatch, uploading it as `nuvora-native-android`. Download the APK from a successful workflow run's **Artifacts** section.
+Native group text and channel posts are encrypted separately to each current member and stored only in the temporary inbox until each recipient saves them locally; each recipient key must be safety-code verified first. The native client supports public channel discovery/subscription and private-channel invitations. Only owners/admins can publish. Existing browser/group history remains plaintext and is not imported into native chats. Native media, voice/video calls, and FCM push delivery are not implemented; calling remains unavailable and is not simulated. Foreground synchronization polls the HTTPS API; WebSocket chat delivery is disabled. The GitHub Actions workflow builds an APK on pushes to `main` and on manual dispatch, uploading it as `nuvora-native-android`.
 
 For a signed release build, configure GitHub repository Actions secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEY_ALIAS`, `ANDROID_KEYSTORE_PASSWORD`, and `ANDROID_KEY_PASSWORD`. Generate and store the signing keystore securely outside the repository. Without these secrets, the workflow intentionally produces only the debug APK.
 
 ## Technical overview
 
-- Express serves the PWA and JSON APIs.
-- Socket.IO provides live message delivery.
+- Express serves the Android REST API and the restricted admin dashboard. Web registration/chat assets are not served, browser-origin user API calls are rejected, and Socket.IO delivery is removed.
 - PostgreSQL stores existing accounts, profile photos, groups/memberships, channels/subscriptions, legacy messages, and notifications. Native pending encrypted envelopes share a separate inbox table; schema startup adds channel tables and native conversation metadata and adjusts that inbox's key while leaving existing accounts and legacy message records untouched.
 - The native Android app uses Kotlin, Jetpack Compose, Retrofit/OkHttp, DataStore, Room, and WorkManager.
 - The admin dashboard is at `/adminxtream`; it requires the configured phone, email, and key and uses an HttpOnly one-hour session cookie.
-- The service worker caches only the app shell, not API responses or messages.
+- The Android app polls the REST API and retries background synchronization when network access returns.
 - Password recovery requests are reviewed at the admin dashboard; recovery codes are single-use and expire after 30 minutes.
+- The API is internet-accessible and does not cryptographically attest that a request came from the official Android app; the website is the only part restricted to the app-only experience.

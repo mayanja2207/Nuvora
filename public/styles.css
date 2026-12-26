@@ -249,6 +249,14 @@ button { color: inherit; }
 .offline-card .eyebrow { margin: 21px 0 0; color: #67c9ff; }
 .offline-card h1 { margin: 9px 0; font: 800 28px Manrope, sans-serif; }
 .offline-card p:not(.eyebrow) { margin: 4px 0 20px; color: #b8c1dc; font-size: 13px; line-height: 1.7; }
+.app-required-body { display: grid; place-items: center; padding: 20px; background: radial-gradient(ellipse at 50% 0, #18245b, #090d2a 65%, #070a1d); }
+.app-required-card { width: min(100%, 440px); display: flex; flex-direction: column; align-items: center; padding: 36px 30px; border: 1px solid #ffffff1c; border-radius: 22px; color: #fff; text-align: center; background: #101735; box-shadow: 0 20px 60px #0005; }
+.app-required-card img { border-radius: 20px; }
+.app-required-card .eyebrow { margin: 20px 0 0; color: #67c9ff; }
+.app-required-card h1 { margin: 10px 0; font: 800 28px Manrope, sans-serif; }
+.app-required-card > p:not(.eyebrow) { margin: 4px 0 20px; color: #b8c1dc; font-size: 13px; line-height: 1.7; }
+.app-required-card .button { text-decoration: none; }
+.app-required-card .app-required-help { margin-top: 18px !important; font-size: 11px !important; }
 
 @media (max-width: 750px) {
   .app-shell { grid-template-columns: minmax(0, 1fr); }

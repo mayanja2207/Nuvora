@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { hashPassword, verifyPassword } from "../server/passwords.js";
 
 test("password hashes are salted and verify without storing plaintext", async () => {
-  const password = "my-secure-noor-chat-pass7";
+  const password = "my-secure-nuvora-pass7";
   const first = await hashPassword(password);
   const second = await hashPassword(password);
   assert.notEqual(first, password);

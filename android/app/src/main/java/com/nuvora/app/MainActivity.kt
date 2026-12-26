@@ -98,6 +98,8 @@ import com.nuvora.app.data.SessionStore
 import com.nuvora.app.data.StoredSession
 import com.nuvora.app.data.UserProfile
 import com.nuvora.app.workers.NativeSyncWorker
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -106,7 +108,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
-import java.util.concurrent.TimeUnit
 
 private val Midnight = Color(0xFF080D23)
 private val ElectricBlue = Color(0xFF2563EB)
@@ -755,6 +756,8 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                 400, 401, 403, 404, 409, 429 -> serverError(error)
                 else -> "NUVORA server returned ${error.code()}. Try again shortly."
             }
+        } else if (error is IOException) {
+            "NUVORA could not reach its server. Check your internet connection and try again."
         } else {
             error.message ?: "Could not complete the request."
         }

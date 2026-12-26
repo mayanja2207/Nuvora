@@ -1,9 +1,9 @@
 services:
   - type: web
-    name: noor-chat
+    name: nuvora
     runtime: node
     plan: free
-    repo: https://github.com/xtream2207/Noor-Chat
+    repo: https://github.com/mayanja2207/Nuvora
     branch: main
     buildCommand: npm ci
     startCommand: npm start
