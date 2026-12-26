@@ -34,7 +34,10 @@ test("root requires the Android app and the admin dashboard stays available", as
     fetch(`${baseUrl}/adminxtream`),
   ]);
   assert.equal(home.status, 200);
-  assert.match(await home.text(), /Web registration and chat are unavailable/);
+  const landing = await home.text();
+  assert.match(landing, /Web registration and chat are unavailable/);
+  assert.match(landing, /releases\/download\/android-latest\/nuvora\.apk/);
+  assert.match(landing, /Download NUVORA for Android/);
   assert.equal(admin.status, 200);
   assert.match(await admin.text(), /Admin access/);
 });

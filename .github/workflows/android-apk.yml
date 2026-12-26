@@ -83,6 +83,11 @@ jobs:
         run: |
           mkdir -p artifacts
           cp android/app/build/outputs/apk/debug/app-debug.apk artifacts/nuvora-debug.apk
+          if [[ -f artifacts/nuvora-release.apk ]]; then
+            cp artifacts/nuvora-release.apk artifacts/nuvora.apk
+          else
+            cp artifacts/nuvora-debug.apk artifacts/nuvora.apk
+          fi
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
@@ -91,3 +96,30 @@ jobs:
           path: artifacts/*.apk
           if-no-files-found: error
           retention-days: 90
+
+  publish-apk:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    needs: build-apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the built APK
+        uses: actions/download-artifact@v4
+        with:
+          name: nuvora-native-android
+          path: artifacts
+
+      - name: Publish the direct-download APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if gh release view android-latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload android-latest artifacts/nuvora.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create android-latest artifacts/nuvora.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "NUVORA for Android" \
+              --notes "Download nuvora.apk to install or update NUVORA on Android."
+          fi
