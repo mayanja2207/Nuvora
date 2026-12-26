@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090d2a">
+    <meta name="application-name" content="Noor Chat">
+    <meta property="og:title" content="Noor Chat Admin">
+    <meta property="og:image" content="https://noor-chat-80n1.onrender.com/app-icon-512.png">
+    <link rel="icon" href="/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="stylesheet" href="/styles.css">
+    <title>Noor Chat · Admin</title>
+  </head>
+  <body class="admin-body">
+    <main class="admin-shell">
+      <header class="admin-topbar">
+        <a class="brand" href="/"><img class="brand-mark" src="/app-icon-192.png" alt=""><span>Noor<span class="brand-light"> Chat</span></span></a>
+        <span class="admin-badge">ADMIN</span>
+      </header>
+      <section id="admin-login" class="admin-login">
+        <div class="admin-login-card">
+          <div class="admin-lock">⌑</div>
+          <p class="eyebrow">RESTRICTED AREA</p>
+          <h1>Admin access</h1>
+          <p class="subtle">All three factors must match server configuration.</p>
+          <form id="admin-login-form" class="stack">
+            <label for="admin-phone">Authorized phone number</label>
+            <input id="admin-phone" type="tel" autocomplete="tel" required>
+            <label for="admin-email">Authorized email</label>
+            <input id="admin-email" type="email" autocomplete="email" required>
+            <label for="admin-key">Admin key</label>
+            <input id="admin-key" type="password" autocomplete="current-password" required>
+            <button class="button primary" type="submit">Unlock dashboard <span aria-hidden="true">→</span></button>
+            <p id="admin-login-error" class="error-message" role="alert"></p>
+          </form>
+        </div>
+      </section>
+      <section id="admin-dashboard" class="admin-dashboard hidden">
+        <div class="admin-heading">
+          <div><p class="eyebrow">NOOR CHAT CONTROL ROOM</p><h1>Community overview</h1></div>
+          <button id="admin-logout" class="button quiet" type="button">Lock dashboard</button>
+        </div>
+        <div class="admin-disclosure"><strong>Message access:</strong> this app does not use end-to-end encryption. Authenticated admins can read stored messages. Keep the phone, email, and admin key private.</div>
+        <div class="admin-columns">
+          <section class="admin-panel">
+            <div class="admin-panel-heading"><div><h2>People</h2><p>Recently active Noor Chat accounts</p></div><span id="admin-user-count" class="count-pill">0</span></div>
+            <div id="admin-users" class="admin-users"></div>
+          </section>
+          <section class="admin-panel admin-messages-panel">
+            <div class="admin-panel-heading"><div><h2 id="admin-message-title">Conversations</h2><p id="admin-message-subtitle">Choose a person to review their recent messages</p></div></div>
+            <div id="admin-messages" class="admin-messages"><div class="admin-empty">Select an account to view conversations.</div></div>
+          </section>
+        </div>
+        <section class="admin-panel admin-reports-panel">
+          <div class="admin-panel-heading">
+            <div><h2>User reports</h2><p>Review reports and reply directly to the reporter</p></div>
+            <span id="admin-report-count" class="count-pill">0</span>
+          </div>
+          <div id="admin-reports" class="admin-reports"></div>
+        </section>
+        <section class="admin-panel admin-reports-panel">
+          <div class="admin-panel-heading">
+            <div><h2>Password recovery requests</h2><p>Verify identity outside Noor Chat before approving</p></div>
+            <span id="reset-request-count" class="count-pill">0</span>
+          </div>
+          <div id="reset-requests" class="admin-reports"></div>
+        </section>
+        <p id="admin-error" class="error-message" role="alert"></p>
+      </section>
+    </main>
+    <script src="/admin.js" defer></script>
+  </body>
+</html>

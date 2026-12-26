@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090d2a">
+    <meta name="application-name" content="Noor Chat">
+    <meta name="apple-mobile-web-app-title" content="Noor Chat">
+    <meta name="description" content="Connect with your people on Noor Chat.">
+    <meta property="og:title" content="Noor Chat">
+    <meta property="og:description" content="Connect with your people on Noor Chat.">
+    <meta property="og:image" content="https://noor-chat-80n1.onrender.com/app-icon-512.png">
+    <meta property="og:type" content="website">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="icon" href="/favicon.png" type="image/png">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/favicon.png" type="image/png">
+    <link rel="stylesheet" href="/styles.css">
+    <title>Noor Chat</title>
+  </head>
+  <body>
+    <main id="onboarding" class="onboarding hidden">
+      <section class="welcome-card">
+        <a class="brand" href="/" aria-label="Noor Chat home">
+          <img class="brand-mark" src="/app-icon-192.png" alt=""><span>Noor<span class="brand-light"> Chat</span></span>
+        </a>
+        <div class="welcome-copy">
+          <p class="eyebrow">A little closer, wherever you are</p>
+          <h1>Your conversations,<br><span>your way.</span></h1>
+          <p class="subtle">Sign in to your account or create a secure Noor Chat profile.</p>
+        </div>
+        <div class="account-switch">
+          <button id="show-create" class="account-tab selected" type="button">Create account</button>
+          <button id="show-login" class="account-tab" type="button">Log in</button>
+        </div>
+        <form id="create-account-form" class="stack">
+          <label for="username">Username</label>
+          <input id="username" name="username" minlength="5" maxlength="32" placeholder="e.g. noor7" autocomplete="username" autocapitalize="none" required>
+          <p id="username-status" class="field-status" role="status"></p>
+          <label for="nickname">Display nickname</label>
+          <input id="nickname" name="nickname" minlength="2" maxlength="32" placeholder="e.g. Noor" autocomplete="nickname" required>
+          <label for="create-password">Password</label>
+          <input id="create-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" placeholder="At least 12 characters and one number" required>
+          <div class="consent-stack">
+            <label><input id="terms-accepted" type="checkbox" required> I accept the <a href="/terms" target="_blank" rel="noopener">Terms of Use</a>.</label>
+            <label><input id="privacy-accepted" type="checkbox" required> I accept the <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</label>
+            <label><input id="guidelines-accepted" type="checkbox" required> I accept the <a href="/guidelines" target="_blank" rel="noopener">Community Guidelines</a>.</label>
+          </div>
+          <button class="button primary" type="submit">Create my chat space <span aria-hidden="true">→</span></button>
+          <p id="onboarding-error" class="error-message" role="alert"></p>
+        </form>
+        <form id="login-form" class="stack hidden">
+          <label for="login-username">Username</label>
+          <input id="login-username" autocomplete="username" autocapitalize="none" required>
+          <label for="login-password">Password</label>
+          <input id="login-password" type="password" autocomplete="current-password" required>
+          <button class="button primary" type="submit">Log in <span aria-hidden="true">→</span></button>
+          <p id="login-error" class="error-message" role="alert"></p>
+          <button id="show-recovery" class="text-button" type="button">Forgot password?</button>
+        </form>
+        <form id="recovery-form" class="stack hidden">
+          <p class="subtle">Send a recovery request for administrator review. If approved, you’ll receive a one-time reset code through a verified contact channel.</p>
+          <label for="recovery-username">Username</label>
+          <input id="recovery-username" autocomplete="username" autocapitalize="none" required>
+          <label for="recovery-email">Recovery email</label>
+          <input id="recovery-email" type="email" autocomplete="email" required>
+          <label for="recovery-details">Details (optional)</label>
+          <textarea id="recovery-details" maxlength="1000" rows="3"></textarea>
+          <button class="button primary" type="submit">Request account recovery</button>
+          <p id="recovery-error" class="error-message" role="alert"></p>
+          <button id="show-reset-from-recovery" class="text-button" type="button">I have a one-time reset code</button>
+          <button id="show-login-from-recovery" class="text-button" type="button">Back to login</button>
+        </form>
+        <form id="reset-form" class="stack hidden">
+          <p class="subtle">Enter the one-time code provided by Noor Chat support.</p>
+          <label for="reset-username">Username</label>
+          <input id="reset-username" autocomplete="username" required>
+          <label for="reset-code">One-time reset code</label>
+          <input id="reset-code" autocomplete="one-time-code" required>
+          <label for="reset-password">New password</label>
+          <input id="reset-password" type="password" minlength="12" maxlength="128" autocomplete="new-password" required>
+          <button class="button primary" type="submit">Save new password</button>
+          <p id="reset-error" class="error-message" role="alert"></p>
+        </form>
+        <button id="install-app" class="button install-button hidden" type="button">Install Noor Chat</button>
+        <p id="install-help" class="install-help hidden"></p>
+        <p class="privacy-note">Messages are stored on our server and can be read by the app administrator; chats are not end-to-end encrypted. Your sign-in session is saved in this browser. You can log in on another device with your username and password.</p>
+      </section>
+      <div class="welcome-decoration decoration-one"></div>
+      <div class="welcome-decoration decoration-two"></div>
+    </main>
+
+    <main id="chat-app" class="app-shell hidden">
+      <aside class="sidebar">
+        <header class="sidebar-header">
+          <a class="brand" href="/" aria-label="Noor Chat home">
+            <img class="brand-mark" src="/app-icon-192.png" alt=""><span>Noor<span class="brand-light"> Chat</span></span>
+          </a>
+          <div class="sidebar-actions"><button id="install-app-app" class="button install-button-small hidden" type="button">Install</button>
+          <button id="share-button" class="icon-button" type="button" aria-label="Share my chat link" title="Share my link">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5"/></svg>
+          </button></div>
+        </header>
+
+        <section class="profile-card">
+          <button id="profile-photo-button" class="avatar avatar-self profile-photo-button" type="button" aria-label="Update profile photo">N</button>
+          <input id="profile-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+          <div class="profile-copy">
+            <span class="profile-label">YOUR SPACE</span>
+            <strong id="my-name">Noor</strong>
+            <span id="my-username" class="profile-id"></span>
+            <span id="my-id" class="profile-id"></span>
+            <button id="change-photo" class="text-button" type="button">Update photo</button>
+            <button id="switch-account" class="text-button" type="button">Switch account</button>
+          </div>
+          <button id="copy-link" class="copy-button" type="button" title="Copy your link" aria-label="Copy your chat link">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg>
+          </button>
+        </section>
+
+        <form id="search-form" class="search-wrap">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="search-input" placeholder="Search username or chat link" aria-label="Search username or chat link" autocomplete="off">
+          <button type="submit" aria-label="Search">↵</button>
+        </form>
+        <p id="search-error" class="sidebar-error" role="alert"></p>
+
+        <div class="section-heading"><span>MESSAGES</span><span id="conversation-count" class="count-pill">0</span></div>
+        <nav id="conversation-list" class="conversation-list" aria-label="Conversations"></nav>
+        <div id="empty-conversations" class="empty-sidebar">
+          <div class="empty-icon">✳</div>
+          <strong>Nothing here yet</strong>
+          <span>Search someone's Noor Chat link to say hello.</span>
+        </div>
+        <div class="section-heading group-section-heading">
+          <span>GROUPS</span><button id="create-group-button" class="text-button" type="button">+ Create</button>
+        </div>
+        <form id="group-search-form" class="search-wrap group-search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg>
+          <input id="group-search-input" placeholder="Find a group by name" aria-label="Find a group by name" autocomplete="off">
+          <button type="submit" aria-label="Search groups">↵</button>
+        </form>
+        <p id="group-search-error" class="sidebar-error" role="alert"></p>
+        <nav id="group-search-results" class="conversation-list group-search-results hidden" aria-label="Group search results"></nav>
+        <nav id="group-list" class="conversation-list" aria-label="Your groups"></nav>
+        <footer class="sidebar-footer"><span class="online-dot"></span> Your chat link is ready to share</footer>
+      </aside>
+
+      <section id="chat-panel" class="chat-panel">
+        <div id="chat-empty" class="chat-empty">
+          <div class="empty-orbit"><img class="empty-logo" src="/app-icon-192.png" alt=""><span class="orbit-dot dot-a"></span><span class="orbit-dot dot-b"></span><span class="orbit-dot dot-c"></span></div>
+          <h1>Make room for a<br><span>good conversation.</span></h1>
+          <p>Find a friend by their Noor Chat link or invite them to yours.</p>
+          <button id="copy-link-empty" class="button secondary" type="button">Share your chat link <span aria-hidden="true">↗</span></button>
+        </div>
+
+        <div id="active-chat" class="active-chat hidden">
+          <header class="chat-header">
+            <button id="back-to-list" class="icon-button back-button" type="button" aria-label="Back to conversations">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+            </button>
+            <div id="peer-avatar" class="avatar">?</div>
+            <div class="chat-peer-copy"><strong id="peer-name">Chat</strong><span><i class="online-dot"></i> Noor Chat member</span></div>
+            <button id="peer-link" class="icon-button" type="button" title="Copy chat link" aria-label="Copy this person's chat link">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.07 0l3-3A5 5 0 0 0 13 2.93l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.07 0l-3 3A5 5 0 0 0 11 21.07l1.71-1.71"/></svg>
+            </button>
+            <button id="report-peer" class="icon-button" type="button" title="Report this account" aria-label="Report this account">!</button>
+          </header>
+          <div id="message-list" class="message-list" aria-live="polite"></div>
+          <form id="message-form" class="composer">
+            <button id="image-button" class="composer-button" type="button" title="Share an image" aria-label="Share an image">▧</button>
+            <input id="image-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden>
+            <input id="video-input" type="file" accept="video/mp4,video/webm" hidden>
+            <button id="video-button" class="composer-button" type="button" title="Share a video (up to 10 MB)" aria-label="Share a video">▶</button>
+            <button id="voice-button" class="composer-button microphone-button" type="button" title="Record a voice message" aria-label="Record a voice message">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-4 0h8"/></svg>
+            </button>
+            <textarea id="message-input" rows="1" maxlength="2000" placeholder="Write a message..." aria-label="Write a message"></textarea>
+            <span id="character-count" class="character-count"></span>
+            <button class="send-button" type="submit" aria-label="Send message">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4 20-7Z"/><path d="M22 2 11 13"/></svg>
+            </button>
+          </form>
+          <div class="chat-disclosure">Messages are stored on the server and may be reviewed by the administrator.</div>
+        </div>
+      </section>
+    </main>
+    <dialog id="create-group-dialog" class="app-dialog">
+      <form id="create-group-form" class="dialog-card">
+        <header class="dialog-heading"><div><p class="eyebrow">BETTER TOGETHER</p><h2>Create a group</h2></div><button id="close-group-dialog" class="icon-button" type="button" aria-label="Close">×</button></header>
+        <label for="group-name">Group name</label>
+        <input id="group-name" maxlength="48" minlength="2" placeholder="e.g. Weekend plans" required>
+        <label for="group-photo-input">Group photo</label>
+        <input id="group-photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" required>
+        <label for="group-member-search">Add members by username</label>
+        <div class="member-search-row"><input id="group-member-search" autocomplete="off" placeholder="Enter a member username"><button id="add-group-member" class="button quiet" type="button">Add</button></div>
+        <p id="group-member-error" class="error-message" role="alert"></p>
+        <div id="group-member-list" class="selected-members"></div>
+        <p class="dialog-help">Groups are discoverable by name. Add at least one member; members can invite others by sharing the group name.</p>
+        <p id="create-group-error" class="error-message" role="alert"></p>
+        <div class="dialog-actions"><button id="cancel-group-create" class="button quiet" type="button">Cancel</button><button class="button primary" type="submit">Create group</button></div>
+      </form>
+    </dialog>
+    <dialog id="report-dialog" class="app-dialog">
+      <form id="report-form" class="dialog-card">
+        <header class="dialog-heading"><div><p class="eyebrow">SAFETY & SUPPORT</p><h2>Report this account</h2></div><button id="close-report-dialog" class="icon-button" type="button" aria-label="Close">×</button></header>
+        <p id="report-description" class="dialog-help"></p>
+        <label for="report-details">What happened?</label>
+        <textarea id="report-details" maxlength="2000" minlength="10" rows="5" placeholder="Describe the issue (10–2,000 characters)." required></textarea>
+        <p id="report-error" class="error-message" role="alert"></p>
+        <div class="dialog-actions"><button id="cancel-report" class="button quiet" type="button">Cancel</button><button class="button primary" type="submit">Send report</button></div>
+      </form>
+    </dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="/app.js" defer></script>
+  </body>
+</html>
