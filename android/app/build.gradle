@@ -9,6 +9,16 @@ def releaseAlias = System.getenv("ANDROID_KEY_ALIAS")
 def releaseStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 def hasReleaseSigning = releaseKeystore && releaseAlias && releaseStorePassword && releaseKeyPassword
+def configuredServerBaseUrl = project.findProperty("NUVORA_API_BASE_URL") ?:
+    System.getenv("NUVORA_API_BASE_URL") ?:
+    "https://nuvora.onrender.com/"
+def serverBaseUrl = configuredServerBaseUrl.toString().trim()
+def serverBaseUri = java.net.URI.create(serverBaseUrl)
+if (serverBaseUri.scheme != "https" || serverBaseUri.host == null ||
+    serverBaseUri.userInfo != null || serverBaseUri.rawQuery != null ||
+    serverBaseUri.rawFragment != null || !serverBaseUrl.endsWith("/")) {
+    throw new GradleException("NUVORA_API_BASE_URL must be a valid HTTPS base URL ending in /")
+}
 
 android {
     namespace "com.nuvora.app"
@@ -20,10 +30,12 @@ android {
         targetSdk 35
         versionCode 1
         versionName "1.0.0"
+        buildConfigField "String", "API_BASE_URL", "\"${serverBaseUrl}\""
     }
 
     buildFeatures {
         compose true
+        buildConfig true
     }
 
     compileOptions {

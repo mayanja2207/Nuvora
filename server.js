@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import express from "express";
 import pg from "pg";
-import { Server as SocketServer } from "socket.io";
 import { hashPassword, verifyPassword } from "./server/passwords.js";
+import { appOnlyApiMiddleware, registerWebRoutes } from "./server/web-routes.js";
 import {
   normalizeEmail,
   normalizeUsername,
@@ -27,7 +27,7 @@ const port = Number(process.env.PORT || 3000);
 const databaseUrl = process.env.DATABASE_URL;
 
 if (!databaseUrl) {
-  throw new Error("DATABASE_URL is required. Configure a PostgreSQL database before starting Noor Chat.");
+  throw new Error("DATABASE_URL is required. Configure a PostgreSQL database before starting NUVORA.");
 }
 
 const pool = new Pool({
@@ -39,7 +39,6 @@ pool.on("error", (error) => {
 });
 const app = express();
 const server = createServer(app);
-const io = new SocketServer(server, { serveClient: true });
 const publicDir = path.join(__dirname, "public");
 const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 const adminLoginAttempts = new Map();
@@ -48,7 +47,7 @@ const resetRequestAttempts = new Map();
 const usernameCheckAttempts = new Map();
 const userActionAttempts = new Map();
 const nativeMessageAttempts = new Map();
-const adminSessionCookie = "noor_admin_session";
+const adminSessionCookie = "nuvora_admin_session";
 const adminSessionLifetimeMs = 60 * 60 * 1000;
 const mediaTypes = {
   image: new Set(["image/jpeg", "image/png", "image/webp", "image/gif"]),
@@ -72,11 +71,12 @@ app.use((req, res, next) => {
     "X-Frame-Options": "DENY",
     "Permissions-Policy": "camera=(), geolocation=(), payment=()",
     "Content-Security-Policy":
-    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' ws: wss:; img-src 'self' data: blob:; media-src 'self' data: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
+    "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   });
   next();
 });
 app.use(express.json({ limit: "16mb" }));
+app.use("/api", appOnlyApiMiddleware);
 
 function bearerToken(req) {
   const value = req.get("authorization") || "";
@@ -139,11 +139,6 @@ function withMediaUrl(row) {
     ...row,
     media_url: row.media_type ? mediaMessageUrl(row.id) : null,
   };
-}
-
-async function joinUserToGroup(userId, groupId) {
-  const sockets = await io.in(`user:${userId}`).fetchSockets();
-  await Promise.all(sockets.map((socket) => socket.join(`group:${groupId}`)));
 }
 
 function allowAttempt(store, key, maximum, windowMs) {
@@ -535,7 +530,6 @@ app.put("/api/me/photo", requireUser, async (req, res, next) => {
       [req.user.id, mediaType, media],
     );
     const photoUrl = mediaDataUrl(mediaType, base64);
-    io.emit("profile:updated", { id: req.user.id });
     res.json({ photo_url: photoUrl });
   } catch (error) {
     next(error);
@@ -867,11 +861,6 @@ app.post("/api/native/messages/:messageId/delivered", requireUser, async (req, r
       [req.params.messageId, req.user.id],
     );
     if (!rows[0]) return res.status(404).json({ error: "That pending message was not found." });
-    io.to(`user:${rows[0].sender_id}`).emit("native:receipt", {
-      message_id: rows[0].id,
-      status: "delivered",
-      at: rows[0].delivered_at,
-    });
     res.json({ delivered: true });
   } catch (error) {
     next(error);
@@ -889,11 +878,6 @@ app.post("/api/native/messages/:messageId/read", requireUser, async (req, res, n
       [req.params.messageId, req.user.id],
     );
     if (!rows[0]) return res.status(404).json({ error: "That delivered message was not found." });
-    io.to(`user:${rows[0].sender_id}`).emit("native:receipt", {
-      message_id: rows[0].id,
-      status: "read",
-      at: rows[0].read_at,
-    });
     res.json({ read: true });
   } catch (error) {
     next(error);
@@ -1070,9 +1054,6 @@ app.post("/api/channels/:channelId/subscribe", requireUser, async (req, res, nex
     );
     if (!channel[0]) return res.status(404).json({ error: "That public channel was not found." });
     if (!channel[0].is_public) return res.status(403).json({ error: "This channel is private; request an invitation from an administrator." });
-    if (rows.length) {
-      io.to(`user:${req.user.id}`).emit("channel:updated", { id: channelId });
-    }
     res.json({ ...channel[0], role: "subscriber" });
   } catch (error) {
     next(error);
@@ -1111,7 +1092,6 @@ app.post("/api/channels/:channelId/invitations", requireUser, async (req, res, n
       [channelId, userIds],
     );
     await client.query("COMMIT");
-    for (const userId of userIds) io.to(`user:${userId}`).emit("channel:updated", { id: channelId });
     res.json({ invited: userIds.length });
   } catch (error) {
     await client.query("ROLLBACK");
@@ -1275,13 +1255,6 @@ app.post("/api/groups", requireUser, async (req, res, next) => {
       photo_url: mediaDataUrl(mediaType, photoBase64),
       type: "group",
     };
-    for (const memberId of [req.user.id, ...memberIds]) {
-      await joinUserToGroup(memberId, groupId).catch((error) => {
-        console.error("Could not add a group member to live delivery:", { groupId, memberId, error });
-      });
-    }
-    io.to([req.user.id, ...memberIds].map((memberId) => `user:${memberId}`))
-      .emit("group:updated", { id: groupId });
     res.status(201).json(group);
   } catch (error) {
     await client.query("ROLLBACK");
@@ -1318,10 +1291,6 @@ app.post("/api/groups/:groupId/join", requireUser, async (req, res, next) => {
       photo_url: mediaDataUrl(groups[0].media_type, groups[0].photo_base64),
       type: "group",
     };
-    await joinUserToGroup(req.user.id, groupId).catch((error) => {
-      console.error("Could not add a joined member to live delivery:", { groupId, userId: req.user.id, error });
-    });
-    if (rows.length) io.to(`group:${groupId}`).emit("group:updated", { id: groupId });
     res.json(group);
   } catch (error) {
     next(error);
@@ -1421,7 +1390,6 @@ app.post("/api/groups/:groupId/media", requireUser, async (req, res, next) => {
       sender_nickname: req.user.nickname,
       media_url: mediaMessageUrl(rows[0].id),
     };
-    io.to(`group:${groupId}`).emit("message:new", saved);
     res.status(201).json(saved);
   } catch (error) {
     next(error);
@@ -1448,7 +1416,7 @@ app.get("/api/users/check-username/:username", async (req, res) => {
 
 app.get("/api/users/search/:username", requireUser, async (req, res) => {
   const username = normalizeUsername(req.params.username);
-  if (!username) return res.status(400).json({ error: "Enter a valid Noor Chat username." });
+  if (!username) return res.status(400).json({ error: "Enter a valid NUVORA username." });
   const { rows } = await pool.query(
     `SELECT id, username, nickname, profile_photo_type, show_last_seen,
             last_seen_at > NOW() - INTERVAL '90 seconds' AS online,
@@ -1457,7 +1425,7 @@ app.get("/api/users/search/:username", requireUser, async (req, res) => {
      FROM users WHERE LOWER(username) = $1 AND banned = FALSE`,
     [username],
   );
-  if (!rows[0]) return res.status(404).json({ error: "No active Noor Chat account was found." });
+  if (!rows[0]) return res.status(404).json({ error: "No active NUVORA account was found." });
   if (rows[0].id === req.user.id) return res.status(409).json({ error: "That is your own account." });
   res.json({
     id: rows[0].id,
@@ -1471,7 +1439,7 @@ app.get("/api/users/search/:username", requireUser, async (req, res) => {
 });
 
 app.get("/api/users/:id", requireUser, async (req, res, next) => {
-  if (!validUserId(req.params.id)) return res.status(400).json({ error: "Enter a valid Noor Chat link or ID." });
+  if (!validUserId(req.params.id)) return res.status(400).json({ error: "Enter a valid NUVORA account ID." });
   try {
     const { rows } = await pool.query(
       `SELECT id, username, nickname, profile_photo_type, show_last_seen,
@@ -1481,7 +1449,7 @@ app.get("/api/users/:id", requireUser, async (req, res, next) => {
        FROM users WHERE id = $1 AND banned = FALSE`,
       [req.params.id],
     );
-    if (!rows[0]) return res.status(404).json({ error: "No active Noor Chat user was found." });
+    if (!rows[0]) return res.status(404).json({ error: "No active NUVORA user was found." });
     res.json({
       id: rows[0].id,
       username: rows[0].username,
@@ -1629,8 +1597,6 @@ app.post("/api/conversations/:peerId/media", requireUser, async (req, res, next)
     );
     const saved = rows[0];
     saved.media_url = mediaMessageUrl(saved.id);
-    io.to(`user:${recipientId}`).emit("message:new", saved);
-    io.to(`user:${req.user.id}`).emit("message:new", saved);
     res.status(201).json(saved);
   } catch (error) {
     next(error);
@@ -1656,111 +1622,22 @@ app.post("/api/reports", requireUser, async (req, res, next) => {
        RETURNING id, status, created_at`,
       [randomUUID(), req.user.id, reportedUserId, body],
     );
-    io.emit("report:new", { id: result.rows[0].id });
     res.status(201).json(result.rows[0]);
   } catch (error) {
     next(error);
   }
 });
 
-io.use(async (socket, next) => {
-  try {
-    const user = await findUserByToken(socket.handshake.auth?.token);
-    if (!user) return next(new Error("Account verification failed."));
-    if (user.banned) return next(new Error("This account has been banned."));
-    socket.user = user;
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
-
-io.on("connection", (socket) => {
-  const sender = socket.user;
-  socket.join(`user:${sender.id}`);
-  pool.query("SELECT group_id FROM group_members WHERE user_id = $1", [sender.id])
-    .then(({ rows }) => Promise.all(rows.map(({ group_id }) => socket.join(`group:${group_id}`))))
-    .catch((error) => console.error("Could not join group chat rooms:", error));
-  pool.query("UPDATE users SET last_seen_at = NOW() WHERE id = $1", [sender.id]).catch((error) => {
-    console.error("Could not update last-seen time:", error);
-  });
-
-  socket.on("message:send", async (payload, acknowledge) => {
-    const respond = typeof acknowledge === "function" ? acknowledge : () => {};
-    const groupId = payload?.groupId;
-    if (validUserId(groupId)) {
-      const body = validMessage(payload?.body);
-      if (!body) return respond({ error: "Enter a message up to 2,000 characters." });
-      try {
-        const { rows: memberships } = await pool.query(
-          "SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2",
-          [groupId, sender.id],
-        );
-        if (!memberships[0]) return respond({ error: "Join this group before sending a message." });
-        const { rows } = await pool.query(
-          `INSERT INTO group_messages (id, group_id, sender_id, body, kind)
-           VALUES ($1, $2, $3, $4, 'text')
-           RETURNING id, group_id, sender_id, body, kind, created_at`,
-          [randomUUID(), groupId, sender.id, body],
-        );
-        const saved = { ...rows[0], sender_nickname: sender.nickname };
-        io.to(`group:${groupId}`).emit("message:new", saved);
-        respond({ message: saved });
-      } catch (error) {
-        console.error("Could not send group message:", error);
-        respond({ error: "Your message could not be sent. Please try again." });
-      }
-      return;
-    }
-    const recipientId = payload?.recipientId;
-    const body = validMessage(payload?.body);
-    if (!validUserId(recipientId) || recipientId === sender.id || !body) {
-      return respond({ error: "Enter a valid recipient and a message up to 2,000 characters." });
-    }
-    try {
-      const { rows } = await pool.query(
-        "SELECT id FROM users WHERE id = $1 AND banned = FALSE",
-        [recipientId],
-      );
-      if (!rows[0]) return respond({ error: "That user is unavailable." });
-
-      const message = {
-        id: randomUUID(),
-        sender_id: sender.id,
-        recipient_id: recipientId,
-        body,
-      };
-      const result = await pool.query(
-        `INSERT INTO messages (id, sender_id, recipient_id, body, kind)
-         VALUES ($1, $2, $3, $4, 'text')
-         RETURNING id, sender_id, recipient_id, body, kind, created_at`,
-        [message.id, message.sender_id, message.recipient_id, message.body],
-      );
-      const saved = result.rows[0];
-      io.to(`user:${recipientId}`).emit("message:new", saved);
-      socket.emit("message:new", saved);
-      respond({ message: saved });
-    } catch (error) {
-      console.error("Could not send message:", error);
-      respond({ error: "Your message could not be sent. Please try again." });
-    }
-  });
-});
-
 app.get("/api/admin/users", requireAdmin, async (_req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, username, nickname, banned, created_at, last_seen_at
+      `SELECT id, username, nickname, banned, created_at, last_seen_at,
+              last_seen_at > NOW() - INTERVAL '90 seconds' AS online
        FROM users
        ORDER BY last_seen_at DESC NULLS LAST, created_at DESC
        LIMIT 500`,
     );
-    res.json(
-       rows.map((user) => ({
-         ...user,
-         online: io.sockets.adapter.rooms.has(`user:${user.id}`),
-       })),
-    );
+    res.json(rows);
   } catch (error) {
     next(error);
   }
@@ -1812,7 +1689,6 @@ app.post("/api/admin/users/:id/notifications", requireAdmin, async (req, res, ne
        RETURNING id, user_id, body, created_at`,
       [randomUUID(), req.params.id, body],
     );
-    io.to(`user:${req.params.id}`).emit("notification:new", rows[0]);
     res.status(201).json(rows[0]);
   } catch (error) {
     next(error);
@@ -1920,13 +1796,6 @@ app.patch("/api/admin/reports/:id", requireAdmin, async (req, res, next) => {
       [req.params.id, reply, status],
     );
     if (!rows[0]) return res.status(404).json({ error: "Report not found." });
-    if (reply) {
-      io.to(`user:${rows[0].reporter_id}`).emit("report:reply", {
-        id: rows[0].id,
-        reply,
-        status,
-      });
-    }
     res.json(rows[0]);
   } catch (error) {
     next(error);
@@ -1941,10 +1810,7 @@ app.delete("/api/admin/messages/:id", requireAdmin, async (req, res, next) => {
       [req.params.id],
     );
     if (!rows[0]) return res.status(404).json({ error: "Message not found." });
-    const event = { id: rows[0].id };
-    io.to(`user:${rows[0].sender_id}`).emit("message:deleted", event);
-    io.to(`user:${rows[0].recipient_id}`).emit("message:deleted", event);
-    res.json(event);
+    res.json({ id: rows[0].id });
   } catch (error) {
     next(error);
   }
@@ -1960,39 +1826,13 @@ app.patch("/api/admin/users/:id/ban", requireAdmin, async (req, res, next) => {
       [req.params.id, req.body.banned],
     );
     if (!rows[0]) return res.status(404).json({ error: "User not found." });
-    if (rows[0].banned) {
-      for (const socket of await io.in(`user:${rows[0].id}`).fetchSockets()) {
-        socket.disconnect(true);
-      }
-    }
     res.json(rows[0]);
   } catch (error) {
     next(error);
   }
 });
 
-app.get("/u/:id", (_req, res) => res.sendFile(path.join(publicDir, "index.html")));
-app.get("/adminxtream", (_req, res) => res.sendFile(path.join(publicDir, "admin.html")));
-app.get(["/terms", "/privacy", "/guidelines", "/support"], (_req, res) => {
-  res.sendFile(path.join(publicDir, "policies.html"));
-});
-app.use(express.static(publicDir, {
-  index: "index.html",
-  maxAge: "1h",
-  setHeaders(res, filePath) {
-    if (filePath.endsWith(".html")) {
-      res.setHeader("Cache-Control", "no-cache");
-    }
-    if (path.basename(filePath) === "manifest.webmanifest") {
-      res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
-    }
-    if (path.basename(filePath) === "sw.js") {
-      res.setHeader("Content-Type", "application/javascript; charset=utf-8");
-      res.setHeader("Cache-Control", "no-cache");
-      res.setHeader("Service-Worker-Allowed", "/");
-    }
-  },
-}));
+registerWebRoutes(app, publicDir);
 app.use((error, _req, res, _next) => {
   const requestId = randomUUID();
   console.error("Request failed:", { requestId, code: error.code, message: error.message, stack: error.stack });
@@ -2020,12 +1860,12 @@ async function start() {
   }, 60 * 60 * 1000);
   inboxCleanup.unref();
   server.listen(port, () => {
-    console.log(`Noor Chat is listening on port ${port}`);
+    console.log(`NUVORA is listening on port ${port}`);
   });
 }
 
 start().catch((error) => {
-  console.error("Noor Chat could not start:", error);
+  console.error("NUVORA could not start:", error);
   process.exitCode = 1;
 });
 

@@ -1,7 +1,13 @@
-name: Build Android APK
+name: Build NUVORA Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "android/**"
+      - "public/app-icon*.png"
+      - ".github/workflows/android-apk.yml"
   push:
     branches: [main]
     paths:
@@ -15,6 +21,8 @@ permissions:
 jobs:
   build-apk:
     runs-on: ubuntu-latest
+    env:
+      NUVORA_API_BASE_URL: ${{ vars.NUVORA_API_BASE_URL }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -82,4 +90,4 @@ jobs:
           name: nuvora-native-android
           path: artifacts/*.apk
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 90

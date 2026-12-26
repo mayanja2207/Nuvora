@@ -15,17 +15,17 @@ import {
 } from "../server/validation.js";
 
 test("nickname validation trims and normalizes whitespace", () => {
-  assert.equal(validNickname("  Noor   Chat "), "Noor Chat");
+  assert.equal(validNickname("  Nuvora   Chat "), "Nuvora Chat");
   assert.equal(validNickname("x"), null);
   assert.equal(validNickname("a".repeat(33)), null);
-  assert.equal(validNickname("Noor\nChat"), null);
+  assert.equal(validNickname("Nuvora\nChat"), null);
 });
 
 test("group names are normalized and limited to 2–48 safe characters", () => {
-  assert.equal(validGroupName("  Noor   friends "), "Noor friends");
+  assert.equal(validGroupName("  Nuvora   friends "), "Nuvora friends");
   assert.equal(validGroupName("x"), null);
   assert.equal(validGroupName("x".repeat(49)), null);
-  assert.equal(validGroupName("Noor\nfriends"), null);
+  assert.equal(validGroupName("Nuvora\nfriends"), null);
 });
 
 test("message validation rejects empty and oversized messages", () => {
@@ -40,12 +40,12 @@ test("user ids must be UUIDs", () => {
 });
 
 test("usernames start with four letters, contain a number, and normalize to lowercase", () => {
-  assert.equal(normalizeUsername("  Noor_7 "), "noor_7");
-  assert.equal(normalizeUsername("noor"), null);
-  assert.equal(normalizeUsername("noorchat"), null);
-  assert.equal(normalizeUsername("123noor"), null);
+  assert.equal(normalizeUsername("  Nuvora_7 "), "nuvora_7");
+  assert.equal(normalizeUsername("nuvora"), null);
+  assert.equal(normalizeUsername("nuvorachat"), null);
+  assert.equal(normalizeUsername("123nuvora"), null);
   assert.equal(normalizeUsername("noo7"), null);
-  assert.equal(normalizeUsername("noor name7"), null);
+  assert.equal(normalizeUsername("nuvora name7"), null);
 });
 
 test("reports require a useful description and enforce a size limit", () => {
@@ -63,7 +63,7 @@ test("passwords require 12–128 characters and letters plus numbers", () => {
 });
 
 test("recovery email validation normalizes valid email addresses", () => {
-  assert.equal(normalizeEmail("  Noor@Example.com "), "noor@example.com");
+  assert.equal(normalizeEmail("  Nuvora@Example.com "), "nuvora@example.com");
   assert.equal(normalizeEmail("invalid"), null);
 });
 
