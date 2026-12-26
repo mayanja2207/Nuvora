@@ -31,10 +31,18 @@ import retrofit2.http.Query
 
 private val Context.sessionDataStore by preferencesDataStore(name = "nuvora_session")
 
-data class Credentials(val username: String, val password: String)
+data class Credentials(val phoneNumber: String, val email: String, val password: String)
+data class LegacyAccountUpgrade(
+    val username: String,
+    val phoneNumber: String,
+    val email: String,
+    val password: String,
+)
 data class Registration(
     val username: String,
     val nickname: String,
+    val phoneNumber: String,
+    val email: String,
     val password: String,
     val termsAccepted: Boolean = true,
     val privacyAccepted: Boolean = true,
@@ -53,6 +61,7 @@ data class UserProfile(
     val id: String,
     val username: String,
     val nickname: String,
+    @SerializedName("phone_number") val phoneNumber: String? = null,
     @SerializedName("photo_url") val photoUrl: String? = null,
     val online: Boolean? = null,
     @SerializedName("last_seen_at") val lastSeenAt: String? = null,
@@ -117,8 +126,14 @@ data class PrivacySettings(
     @SerializedName("show_last_seen") val showLastSeen: Boolean,
 )
 data class PrivacySettingsUpdate(val showLastSeen: Boolean)
-data class RecoveryRequest(val username: String, val recoveryEmail: String, val details: String)
-data class RecoveryReset(val username: String, val resetToken: String, val password: String)
+data class RecoveryRequest(
+    val recoveryEmail: String,
+    val recoveryPhone: String,
+    val details: String,
+    val username: String? = null,
+)
+data class RecoveryReset(val email: String, val phoneNumber: String, val resetCode: String, val password: String)
+data class ContactLookup(val phoneNumbers: List<String>)
 data class PhotoUpload(val mediaType: String, val base64: String)
 data class PhotoResponse(@SerializedName("photo_url") val photoUrl: String?)
 
@@ -187,6 +202,9 @@ interface MessagingApi {
     @POST("api/login")
     suspend fun login(@Body credentials: Credentials): Account
 
+    @POST("api/account/upgrade")
+    suspend fun upgradeLegacyAccount(@Body request: LegacyAccountUpgrade): Account
+
     @POST("api/users")
     suspend fun register(@Body registration: Registration): Account
 
@@ -198,6 +216,12 @@ interface MessagingApi {
 
     @POST("api/password-reset")
     suspend fun resetPassword(@Body request: RecoveryReset): Account
+
+    @POST("api/native/contacts/lookup")
+    suspend fun matchContacts(
+        @Header("Authorization") authorization: String,
+        @Body request: ContactLookup,
+    ): List<UserProfile>
 
     @GET("api/me")
     suspend fun me(@Header("Authorization") authorization: String): UserProfile
@@ -440,14 +464,27 @@ class AuthRepository(
     private val api: MessagingApi,
     private val sessionStore: SessionStore,
 ) {
-    suspend fun login(username: String, password: String): Account =
-        api.login(Credentials(username, password)).also { sessionStore.save(it) }
+    suspend fun login(phoneNumber: String, email: String, password: String): Account =
+        api.login(Credentials(phoneNumber, email, password)).also { sessionStore.save(it) }
 
-    suspend fun register(username: String, nickname: String, password: String, accepted: Boolean): Account =
+    suspend fun upgradeLegacyAccount(username: String, phoneNumber: String, email: String, password: String): Account =
+        api.upgradeLegacyAccount(LegacyAccountUpgrade(username, phoneNumber, email, password))
+            .also { sessionStore.save(it) }
+
+    suspend fun register(
+        username: String,
+        nickname: String,
+        phoneNumber: String,
+        email: String,
+        password: String,
+        accepted: Boolean,
+    ): Account =
         api.register(
             Registration(
                 username = username,
                 nickname = nickname,
+                phoneNumber = phoneNumber,
+                email = email,
                 password = password,
                 termsAccepted = accepted,
                 privacyAccepted = accepted,
@@ -457,12 +494,12 @@ class AuthRepository(
 
     suspend fun restoreSession(): StoredSession? = sessionStore.restore()
 
-    suspend fun requestRecovery(username: String, email: String) {
-        api.requestRecovery(RecoveryRequest(username, email, "Requested from NUVORA Android"))
+    suspend fun requestRecovery(phoneNumber: String, email: String, username: String?) {
+        api.requestRecovery(RecoveryRequest(email, phoneNumber, "Requested from NUVORA Android", username))
     }
 
-    suspend fun resetPassword(username: String, code: String, password: String): Account =
-        api.resetPassword(RecoveryReset(username, code, password)).also { sessionStore.save(it) }
+    suspend fun resetPassword(phoneNumber: String, email: String, code: String, password: String): Account =
+        api.resetPassword(RecoveryReset(email, phoneNumber, code, password)).also { sessionStore.save(it) }
 
     suspend fun logout(token: String?) {
         try {

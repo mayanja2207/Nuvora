@@ -537,12 +537,18 @@ class NativeRepository(
 
     suspend fun logout() = api.logout(authorization)
 
-    suspend fun requestRecovery(username: String, email: String) {
-        api.requestRecovery(RecoveryRequest(username, email, "Requested from NUVORA Android"))
+    suspend fun requestRecovery(phoneNumber: String, email: String, username: String? = null) {
+        api.requestRecovery(RecoveryRequest(email, phoneNumber, "Requested from NUVORA Android", username))
     }
 
-    suspend fun resetPassword(username: String, code: String, newPassword: String): Account =
-        api.resetPassword(RecoveryReset(username, code, newPassword))
+    suspend fun resetPassword(phoneNumber: String, email: String, code: String, newPassword: String): Account =
+        api.resetPassword(RecoveryReset(email, phoneNumber, code, newPassword))
+
+    suspend fun matchContacts(phoneNumbers: List<String>): List<UserProfile> {
+        require(phoneNumbers.size <= 250) { "Only the first 250 device contacts can be checked at once." }
+        if (phoneNumbers.isEmpty()) return emptyList()
+        return api.matchContacts(authorization, ContactLookup(phoneNumbers.distinct()))
+    }
 
     private fun parseTimestamp(value: String): Long = try {
         SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
