@@ -941,7 +941,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
         if (granted) viewModel.findDeviceContacts()
         else viewModel.reportError(SecurityException("Contacts permission is needed to match your device contacts with NUVORA users."))
     }
-    val importContacts = {
+    val importContacts: () -> Unit = {
         if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
             viewModel.findDeviceContacts()
         } else {
