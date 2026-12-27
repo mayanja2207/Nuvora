@@ -88,6 +88,8 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     val file = remember { java.io.File(context.cacheDir, "recording.m4a") }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     DisposableEffect(Unit) { onDispose { recorder?.release(); file.delete() } }
+    var seconds by remember { mutableStateOf(0) }
+    LaunchedEffect(recorder) { seconds = 0; while (recorder != null) { delay(1000); seconds++ } }
     fun toggle() {
         val active = recorder
         if (active == null) {
@@ -130,7 +132,13 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 10.sp) }
-        TextButton(onClick = { toggle() }, enabled = enabled && status == null) { Text(if (recorder == null) "🎤" else "⏹ Send", fontSize = 20.sp) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (recorder != null) {
+                Text("● %d:%02d".format(seconds / 60, seconds % 60), color = Color(0xFFFF6B6B))
+                TextButton(onClick = { recorder?.release(); recorder = null; file.delete() }) { Text("✕") }
+            }
+            TextButton(onClick = { toggle() }, enabled = enabled && status == null) { Text(if (recorder == null) "🎤" else "➤", fontSize = 22.sp) }
+        }
     }
 }
 

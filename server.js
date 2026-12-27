@@ -1116,7 +1116,7 @@ app.get("/api/native/calls/incoming", requireUser, (req, res) => {
   liveCall();
   for (const [id, call] of calls) {
     if (call.to === String(req.user.id) && !call.answer && !call.ended) {
-      return res.json({ id, name: call.name, offer: call.offer });
+      return res.json({ id, name: call.name, from: call.from, offer: call.offer });
     }
   }
   res.json({});
@@ -1347,9 +1347,9 @@ app.post("/api/channels", requireUser, async (req, res, next) => {
     );
     await client.query(
       `INSERT INTO channel_subscriptions (channel_id, user_id, role)
-       SELECT $1, $2, 'owner'
+       SELECT $1::uuid, $2::uuid, 'owner'
        UNION ALL
-       SELECT $1, unnest($3::uuid[]), 'subscriber'`,
+       SELECT $1::uuid, unnest($3::uuid[]), 'subscriber'`,
       [channelId, req.user.id, requestedMembers],
     );
     await client.query("COMMIT");
@@ -1967,7 +1967,7 @@ app.post("/api/reports", requireUser, async (req, res, next) => {
 app.get("/api/admin/users", requireAdmin, async (_req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, username, nickname, banned, created_at, last_seen_at,
+      `SELECT id, username, nickname, banned, premium, read_receipts, created_at, last_seen_at,
               last_seen_at > NOW() - INTERVAL '90 seconds' AS online
        FROM users
        ORDER BY last_seen_at DESC NULLS LAST, created_at DESC
@@ -2179,6 +2179,18 @@ app.delete("/api/admin/messages/:id", requireAdmin, async (req, res, next) => {
     );
     if (!rows[0]) return res.status(404).json({ error: "Message not found." });
     res.json({ id: rows[0].id });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.patch("/api/admin/users/:id/premium", requireAdmin, async (req, res, next) => {
+  if (typeof req.body?.premium !== "boolean" || !validUserId(req.params.id)) {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    await pool.query("UPDATE users SET premium = $2 WHERE id = $1", [req.params.id, req.body.premium]);
+    res.json({ premium: req.body.premium });
   } catch (error) {
     next(error);
   }

@@ -124,6 +124,7 @@ fun CallHost(token: String) {
         else permission.launch(Manifest.permission.RECORD_AUDIO)
     }
     fun finish() {
+        call?.let { logCall(context, it.peerId, it.name, it.incoming, answered) }
         val id = call?.id
         call = null; answered = false; status = ""
         if (!id.isNullOrEmpty()) CoroutineScope(Dispatchers.IO).launch { runCatching { api(token, "/$id/end", JSONObject()) } }
@@ -143,7 +144,7 @@ fun CallHost(token: String) {
             if (call == null) runCatching { api(token, "/incoming") }.getOrNull()?.let {
                 if (it.has("id") && call == null) {
                     status = "Incoming voice call"
-                    call = Call(it.getString("id"), it.getString("name"), "", it.getString("offer"), true)
+                    call = Call(it.getString("id"), it.getString("name"), it.optString("from"), it.getString("offer"), true)
                 }
             }
             delay(3000)
@@ -218,6 +219,42 @@ fun CallHost(token: String) {
                 if (current.incoming && !answered) Button(onClick = { start() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF12B76A))) {
                     Text("Accept")
                 }
+            }
+        }
+    }
+}
+
+private fun logCall(context: Context, peerId: String, name: String, incoming: Boolean, answered: Boolean) {
+    val prefs = context.getSharedPreferences("call_log", Context.MODE_PRIVATE)
+    val old = org.json.JSONArray(prefs.getString("items", "[]"))
+    val list = org.json.JSONArray().put(
+        JSONObject().put("peer", peerId).put("name", name).put("incoming", incoming)
+            .put("answered", answered).put("at", System.currentTimeMillis()),
+    )
+    for (i in 0 until minOf(old.length(), 99)) list.put(old.getJSONObject(i))
+    prefs.edit().putString("items", list.toString()).apply()
+}
+
+@Composable
+fun CallLogPage(onOpen: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val items = remember(CallRequest.target) {
+        val list = org.json.JSONArray(context.getSharedPreferences("call_log", Context.MODE_PRIVATE).getString("items", "[]"))
+        (0 until list.length()).map { list.getJSONObject(it) }
+    }
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (items.isEmpty()) item { Text("No calls yet. Open a chat and tap Call.", color = Color(0xFFA6B5D8)) }
+        items(items.size) { index ->
+            val entry = items[index]
+            val peer = entry.optString("peer")
+            val missed = entry.getBoolean("incoming") && !entry.getBoolean("answered")
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.getString("name"), color = if (missed) Color(0xFFFF6B6B) else Color.White, fontSize = 17.sp)
+                    val kind = if (missed) "↙ Missed" else if (entry.getBoolean("incoming")) "↙ Incoming" else "↗ Outgoing"
+                    Text(kind + " • " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(entry.getLong("at")), color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                }
+                if (peer.isNotEmpty()) TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("💬 Open") }
             }
         }
     }

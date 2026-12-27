@@ -25,6 +25,16 @@ object Prefs {
     var wallpaperIndex by mutableStateOf(0)
         private set
     var hidePresence by mutableStateOf(false)
+    var archived by mutableStateOf(emptySet<String>())
+        private set
+    fun toggleArchive(context: Context, id: String) {
+        archived = if (id in archived) archived - id else archived + id
+        store(context).edit().putStringSet("archived", archived).apply()
+    }
+    fun nextWallpaper(context: Context) {
+        wallpaperIndex = (wallpaperIndex + 1) % wallpapers.size
+        store(context).edit().putInt("wallpaper", wallpaperIndex).apply()
+    }
     var bigText by mutableStateOf(false)
         private set
     fun setBig(context: Context, on: Boolean) { bigText = on; store(context).edit().putBoolean("big", on).apply() }
@@ -32,6 +42,7 @@ object Prefs {
     fun load(context: Context) {
         pinned = store(context).getStringSet("pinned", emptySet()).orEmpty().toSet()
         wallpaperIndex = store(context).getInt("wallpaper", 0)
+        archived = store(context).getStringSet("archived", emptySet()).orEmpty().toSet()
         bigText = store(context).getBoolean("big", false)
     }
     fun togglePin(context: Context, id: String) {

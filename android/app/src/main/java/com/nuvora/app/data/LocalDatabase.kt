@@ -59,6 +59,9 @@ interface NativeDao {
     @Query("SELECT * FROM native_messages WHERE accountId = :accountId AND direction = 'incoming' AND status != 'read'")
     suspend fun allUnread(accountId: String): List<NativeMessageEntity>
 
+    @Query("DELETE FROM native_messages WHERE accountId = :accountId AND conversationId = :conversationId")
+    suspend fun clearConversation(accountId: String, conversationId: String)
+
     @Query("DELETE FROM native_messages WHERE accountId = :accountId AND id = :id")
     suspend fun deleteMessage(accountId: String, id: String)
 

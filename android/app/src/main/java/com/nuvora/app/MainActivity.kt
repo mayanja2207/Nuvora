@@ -211,11 +211,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        Notify.foreground = true
         Privacy.start(this)
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) Privacy.stop()
+        if (!isChangingConfigurations) { Privacy.stop(); Notify.foreground = false }
         super.onStop()
     }
 
@@ -224,6 +225,7 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = android.graphics.Color.rgb(8, 13, 35)
         window.navigationBarColor = android.graphics.Color.rgb(8, 13, 35)
         Prefs.load(applicationContext)
+        if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Midnight) {
@@ -805,10 +807,12 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                         repo.heartbeat()
                         lastPresence = now
                     }
-                    repo.syncInbox()
+                    val arrived = repo.syncInbox()
+                    Notify.newMessages(context, arrived)
                     repo.syncReceipts()
                     repo.retryOutbox()
-                    if (now - lastConversations >= 30_000L) {
+                    // The chat list includes photos, so fetch it only when needed.
+                    if (arrived > 0 || now - lastConversations >= 120_000L) {
                         val conversations = repo.conversations()
                         mutableState.value = mutableState.value.copy(
                             conversations = conversations,
@@ -1273,6 +1277,7 @@ private fun RegisterScreen(
         NuvoraField(email, { email = it }, "Email", leading = "✉", keyboardType = KeyboardType.Email)
         Spacer(Modifier.height(10.dp))
         NuvoraField(password, { password = it }, "Password", password = true)
+        Text("At least 6 characters, including a symbol such as @ or #.", color = SecondaryText, fontSize = 12.sp)
         Spacer(Modifier.height(10.dp))
         NuvoraField(confirm, { confirm = it }, "Confirm password", password = true)
         if (confirm.isNotEmpty() && confirm != password) Text("Passwords don't match", color = ErrorRed, fontSize = 12.sp)
@@ -1373,6 +1378,7 @@ private fun RecoveryScreen(
         Spacer(Modifier.height(10.dp))
         NuvoraField(password, { password = it }, "New password", password = true)
         Spacer(Modifier.height(14.dp))
+        Text("New password: at least 6 characters, including a symbol such as @ or #.", color = SecondaryText, fontSize = 12.sp)
         PrimaryButton("Reset password", state.busy) { onReset(phoneNumber, email, code, password) }
         if (state.session != null) {
             TextButton(onClick = onSignedIn) { Text("Continue to NUVORA", color = IceWhite) }
@@ -1439,6 +1445,7 @@ private fun HomeHub(
     }
     var query by remember { mutableStateOf("") }
     var menu by remember { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = tab != "Chats") { tab = "Chats" }
     val context = LocalContext.current
     val logo = remember { context.assets.open("app-icon-192.png").use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
     val chatArea = tab in listOf("Chats", "Groups", "Channels")
@@ -1459,6 +1466,7 @@ private fun HomeHub(
                                 val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, inviteText())
                                 context.startActivity(Intent.createChooser(send, "Invite a friend"))
                             },
+                            "Contacts" to { tab = "Contacts" },
                             "Settings" to { tab = "Settings" },
                         ).forEach { (label, action) ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { menu = false; action() })
@@ -1477,9 +1485,9 @@ private fun HomeHub(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
             }
-            if (chatArea) {
+            if (tab in listOf("Groups", "Channels")) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).background(Panel, RoundedCornerShape(28.dp)).padding(4.dp)) {
-                    listOf("Chats" to "All Chats", "Groups" to "Groups", "Channels" to "Channels").forEach { (key, label) ->
+                    listOf("Groups" to "Groups", "Channels" to "Channels").forEach { (key, label) ->
                         Text(
                             if (key == "Chats") "$label  ${state.conversations.size}" else label,
                             color = if (tab == key) ElectricBlue else SecondaryText,
@@ -1499,6 +1507,7 @@ private fun HomeHub(
                             .forEach { chat -> ChatRow(chat, state.previews[chat.id], state.unread[chat.id] ?: 0) { onOpenChat(chat.id, chat.nickname) } }
                         PeopleResults(state.session?.token.orEmpty(), query, onOpenChat)
                     } else ChatsPage(state, query, onOpenChat, onContacts = { tab = "Contacts" })
+                    "Calls" -> CallLogPage(onOpenChat)
                     "Status" -> StatusPage(
                         state.session?.token.orEmpty(),
                         (state.contacts.map { it.id } + state.conversations.map { it.id }).distinct(),
@@ -1525,7 +1534,7 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { if (it == "Profile") onProfile() else tab = it })
+            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = if (it == "Communities") "Groups" else it })
         }
     }
 }
@@ -1535,6 +1544,7 @@ private fun ChatsPage(state: AppState, query: String, onOpenChat: (String, Strin
     val context = LocalContext.current
     val chats = state.conversations.filter { it.nickname.contains(query.trim(), ignoreCase = true) }
         .sortedByDescending { it.id in Prefs.pinned }
+    var showArchived by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (state.conversations.isEmpty()) {
@@ -1547,7 +1557,13 @@ private fun ChatsPage(state: AppState, query: String, onOpenChat: (String, Strin
                 )
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp)) {
-                    items(chats, key = { it.id }) { chat -> ChatRow(chat, state.previews[chat.id], state.unread[chat.id] ?: 0) { onOpenChat(chat.id, chat.nickname) } }
+                    val hidden = state.conversations.count { it.id in Prefs.archived }
+                    if (hidden > 0) item {
+                        TextButton(onClick = { showArchived = !showArchived }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (showArchived) "‹ Back to chats" else "🗄 Archived ($hidden)", color = SecondaryText)
+                        }
+                    }
+                    items(chats.filter { (it.id in Prefs.archived) == (showArchived && hidden > 0) }, key = { it.id }) { chat -> ChatRow(chat, state.previews[chat.id], state.unread[chat.id] ?: 0) { onOpenChat(chat.id, chat.nickname) } }
                 }
             }
             Feedback(state)
@@ -1572,8 +1588,20 @@ private fun chatTime(timestamp: String?): String = runCatching {
 @Composable
 private fun ChatRow(chat: Conversation, preview: String?, unread: Int, onClick: () -> Unit) {
     val context = LocalContext.current
+    var options by remember { mutableStateOf(false) }
+    if (options) AlertDialog(
+        onDismissRequest = { options = false },
+        title = { Text(chat.nickname) },
+        text = {
+            Column {
+                TextButton(onClick = { Prefs.togglePin(context, chat.id); options = false }) { Text(if (chat.id in Prefs.pinned) "Unpin" else "Pin") }
+                TextButton(onClick = { Prefs.toggleArchive(context, chat.id); options = false }) { Text(if (chat.id in Prefs.archived) "Unarchive" else "Archive") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { options = false }) { Text("Close") } },
+    )
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { Prefs.togglePin(context, chat.id) }).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { options = true }).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PhotoAvatar(chat.nickname, chat.photoUrl, 58.dp)
@@ -1951,6 +1979,10 @@ private fun ConversationScreen(
     onRefresh: () -> Unit,
 ) {
     var text by remember(state.contact?.id) { mutableStateOf(Drafts[state.contact?.id.orEmpty()].orEmpty()) }
+    var chatMenu by remember { mutableStateOf(false) }
+    var searching by remember { mutableStateOf(false) }
+    var find by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LocalMessage?>(null) }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -1986,6 +2018,20 @@ private fun ConversationScreen(
             confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
         )
     }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear this chat?") },
+        text = { Text("Messages are removed from this phone only. This can't be undone.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClear = false
+                val account = state.session?.id.orEmpty()
+                val id = state.contact?.id.orEmpty()
+                scope.launch { com.nuvora.app.data.NuvoraDatabase.get(context).nativeDao().clearConversation(account, id) }
+            }) { Text("Clear") }
+        },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
     PageBackground {
         Column(
             Modifier.fillMaxSize().background(Prefs.wallpaper())
@@ -2017,45 +2063,31 @@ private fun ConversationScreen(
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
                 }
                 TextButton(onClick = { contact?.let { CallRequest.target = it.id to it.nickname } }, enabled = contact != null) { Text("✆ Call", color = ElectricBlue) }
-                TextButton(onClick = onRefresh) { Text("↻", color = ElectricBlue, fontSize = 21.sp) }
-            }
-            HorizontalDivider(color = Color(0xFF1D2A4E))
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    if (state.contactKeyVerified) "🔒  Safety code verified on this device"
-                    else "🔐  Encrypted messages • verify identity before sending",
-                    color = if (state.contactKeyVerified) OnlineGreen else SecondaryText,
-                    fontSize = 10.sp,
-                )
-            }
-            if (!state.contactKeyVerified) {
-                GlassCard {
-                    Text("Verify contact identity", color = IceWhite, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        if (contact?.encryptionFingerprint == null) {
-                            "This account has not published an encryption key yet. Messages cannot be sent securely."
-                        } else {
-                            "Compare this safety code with ${contact.nickname} using a separate trusted channel. Only verify it if both devices show the same code."
-                        },
-                        color = SecondaryText,
-                        fontSize = 12.sp,
-                    )
-                    contact?.encryptionFingerprint?.let { fingerprint ->
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            fingerprint.chunked(4).joinToString(" "),
-                            color = IceWhite,
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        SecondaryButton("I compared this safety code", state.busy, onTrust)
+                Box {
+                    TextButton(onClick = { chatMenu = true }) { Text("⋮", color = IceWhite, fontSize = 22.sp) }
+                    androidx.compose.material3.DropdownMenu(expanded = chatMenu, onDismissRequest = { chatMenu = false }) {
+                        listOf<Pair<String, () -> Unit>>(
+                            "Search" to { searching = true },
+                            "Change wallpaper" to { Prefs.nextWallpaper(context) },
+                            "Clear chat" to { confirmClear = true },
+                            "Refresh" to onRefresh,
+                        ).forEach { (label, action) ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { chatMenu = false; action() })
+                        }
                     }
                 }
+                if (false) TextButton(onClick = onRefresh) { Text("↻", color = ElectricBlue, fontSize = 21.sp) }
+            }
+            HorizontalDivider(color = Color(0xFF1D2A4E))
+            Text(
+                if (state.contactKeyVerified) "🔒 End-to-end encrypted" else "Waiting for this contact to open the latest NUVORA",
+                color = SecondaryText, fontSize = 11.sp,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            )
+            if (searching) Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(find, { find = it }, Modifier.weight(1f), singleLine = true, placeholder = { Text("Search this chat") }, colors = fieldColors())
+                TextButton(onClick = { searching = false; find = "" }) { Text("✕") }
             }
             // Latest reaction from each person wins.
             val reactions = state.messages.filter { it.text.startsWith(REACT_PREFIX) }
@@ -2074,7 +2106,7 @@ private fun ConversationScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(state.messages.filterNot { it.text.startsWith(REACT_PREFIX) }, key = { it.id }) { message ->
+                    items(state.messages.filter { !it.text.startsWith(REACT_PREFIX) && fileLabel(it.text).contains(find, ignoreCase = true) }, key = { it.id }) { message ->
                         Column {
                         if (message.text.startsWith(FILE_PREFIX)) FileBubble(state.session?.token.orEmpty(), message.text, message.outgoing)
                         else Box(Modifier.combinedClickable(onClick = {}, onLongClick = { selected = message })) {
@@ -2107,8 +2139,8 @@ private fun ConversationScreen(
                     colors = fieldColors(),
                     maxLines = 4,
                 )
-                VoiceButton(state.session?.token.orEmpty(), contact?.id.orEmpty(), contact != null && state.contactKeyVerified, onSend)
-                Button(
+                if (text.isBlank()) VoiceButton(state.session?.token.orEmpty(), contact?.id.orEmpty(), contact != null && state.contactKeyVerified, onSend)
+                if (text.isNotBlank()) Button(
                     onClick = {
                         val outgoing = text
                         if (outgoing.isNotBlank()) {
@@ -2170,51 +2202,7 @@ private fun GroupConversationScreen(
                 }
             }
             HorizontalDivider(color = Color(0xFF1D2A4E))
-            LazyRow(
-                Modifier.fillMaxWidth().height(174.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(state.groupParticipants, key = { it.id }) { member ->
-                    Column(
-                        Modifier.width(284.dp)
-                            .background(Panel.copy(alpha = 0.94f), RoundedCornerShape(18.dp))
-                            .padding(12.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(member.nickname, color = IceWhite, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                            PresenceLabel(member.online, member.lastSeenAt, compact = true)
-                        }
-                        Text("@${member.username}", color = SecondaryText, fontSize = 10.sp)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            when {
-                                member.encryptionFingerprint == null -> "Encryption key not registered"
-                                member.verified -> "Safety code pinned on this device"
-                                else -> member.encryptionFingerprint.chunked(4).joinToString(" ")
-                            },
-                            color = if (member.verified) OnlineGreen else SecondaryText,
-                            fontSize = 9.sp,
-                            lineHeight = 12.sp,
-                        )
-                        if (member.id != currentUserId && !member.verified && member.encryptionFingerprint != null) {
-                            Spacer(Modifier.height(5.dp))
-                            Text(
-                                "Compare with this member over a separate trusted channel before confirming.",
-                                color = SecondaryText,
-                                fontSize = 9.sp,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            TextButton(
-                                onClick = { onTrustMember(member.id) },
-                                enabled = !state.busy,
-                                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 2.dp, vertical = 0.dp),
-                            ) { Text("I compared this code", color = ElectricBlue, fontSize = 10.sp) }
-                        }
-                    }
-                }
-            }
+
             if (state.messages.isEmpty()) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(
@@ -2233,7 +2221,7 @@ private fun GroupConversationScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(state.messages, key = { it.id }) { message -> MessageBubble(message) }
+                    items(state.messages, key = { it.id }) { message -> MessageBubble(message.copy(text = fileLabel(message.text))) }
                 }
             }
             state.notice?.let {
@@ -2253,7 +2241,7 @@ private fun GroupConversationScreen(
                                 channel != null && channel.role !in setOf("owner", "admin") -> "Subscribers cannot publish"
                                 canSend && channel != null -> "Publish encrypted update…"
                                 canSend -> "Message the group…"
-                                else -> "Verify every member to send"
+                                else -> "Waiting for members to update NUVORA"
                             },
                             color = SecondaryText,
                         )
@@ -2497,19 +2485,18 @@ private fun UnsupportedPage(title: String, subtitle: String, icon: String) {
 
 @Composable
 private fun BottomNavigation(selected: String, name: String, photo: String?, onSelect: (String) -> Unit) {
-    val options = listOf("Chats" to "💬", "Status" to "◎", "Contacts" to "👤", "Settings" to "⚙", "Profile" to "★")
+    val options = listOf("Chats" to "💬", "Status" to "◎", "Communities" to "👥", "Calls" to "📞")
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).background(Panel, RoundedCornerShape(36.dp)).padding(5.dp)) {
         options.forEach { (label, icon) ->
-            val active = selected == label || (label == "Chats" && selected in listOf("Groups", "Channels"))
+            val active = selected == label || (label == "Communities" && selected in listOf("Groups", "Channels"))
             Column(
                 Modifier.weight(1f).clip(RoundedCornerShape(30.dp))
                     .background(if (active) PanelLight else Color.Transparent)
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (label == "Profile") PhotoAvatar(name, photo, 26.dp)
-                else Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
-                Text(label, color = if (active) ElectricBlue else IceWhite, fontSize = 12.sp)
+                Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
+                Text(if (label == "Status") "Updates" else label, color = if (active) ElectricBlue else IceWhite, fontSize = 12.sp)
             }
         }
     }

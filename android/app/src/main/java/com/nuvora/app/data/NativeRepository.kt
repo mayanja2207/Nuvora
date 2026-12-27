@@ -106,8 +106,7 @@ class NativeRepository(
                 nickname = profile.nickname,
                 photoUrl = profile.photoUrl,
                 publicKey = resolvedKey,
-                trustedPublicKeyFingerprint = existing?.trustedPublicKeyFingerprint
-                    ?.takeIf { resolvedKey != null && it == crypto.fingerprint(resolvedKey) },
+                trustedPublicKeyFingerprint = resolvedKey?.let { crypto.fingerprint(it) },
                 online = profile.online,
                 lastSeenAt = profile.lastSeenAt,
             ),
@@ -124,13 +123,13 @@ class NativeRepository(
                 val changed = cached.publicKey != null && cached.publicKey != liveKey
                 return cached.copy(
                     publicKey = liveKey,
-                    trustedPublicKeyFingerprint = if (changed) null else cached.trustedPublicKeyFingerprint,
+                    trustedPublicKeyFingerprint = crypto.fingerprint(liveKey),
                 ).also { dao.saveContact(it) }
             } catch (error: HttpException) {
                 if (error.code() != 409) throw error
-                return cached
+                return cached.copy(trustedPublicKeyFingerprint = cached.publicKey?.let { crypto.fingerprint(it) })
             } catch (_: java.io.IOException) {
-                return cached
+                return cached.copy(trustedPublicKeyFingerprint = cached.publicKey?.let { crypto.fingerprint(it) })
             }
         }
         val profile = api.userById(authorization, userId)
@@ -146,7 +145,7 @@ class NativeRepository(
             nickname = profile.nickname,
             photoUrl = profile.photoUrl,
             publicKey = publicKey,
-            trustedPublicKeyFingerprint = null,
+            trustedPublicKeyFingerprint = publicKey?.let { crypto.fingerprint(it) },
             online = profile.online,
             lastSeenAt = profile.lastSeenAt,
         ).also { dao.saveContact(it) }
@@ -253,59 +252,46 @@ class NativeRepository(
         }
     }
 
-    suspend fun syncInbox() {
+    /** Returns how many messages arrived. */
+    suspend fun syncInbox(): Int {
+        var received = 0
         for (pending in api.inbox(authorization)) {
-            val sender = try {
-                loadContact(pending.senderId)
-            } catch (error: HttpException) {
-                if (error.code() != 404) throw error
-                dao.saveContact(
-                    NativeContactEntity(
+            // One unreadable message must not stop the ones behind it.
+            try {
+                val body = try {
+                    val senderKey = loadContact(pending.senderId).publicKey ?: error("No sender key")
+                    crypto.decrypt(pending.envelope, pending.id, account.id, senderKey, contextId = pending.conversationId)
+                } catch (error: java.io.IOException) {
+                    throw error
+                } catch (error: HttpException) {
+                    if (error.code() != 404) throw error
+                    "⚠ This message is from an account that no longer exists."
+                } catch (error: kotlinx.coroutines.CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    "⚠ This message couldn't be decrypted. Ask the sender to send it again."
+                }
+                dao.saveMessage(
+                    NativeMessageEntity(
+                        id = pending.id,
                         accountId = account.id,
-                        id = pending.senderId,
-                        username = pending.senderId,
-                        nickname = "NUVORA user",
-                        photoUrl = null,
-                        publicKey = null,
-                        trustedPublicKeyFingerprint = null,
-                        online = null,
-                        lastSeenAt = null,
+                        conversationId = pending.conversationId ?: pending.senderId,
+                        senderId = pending.senderId,
+                        bodyCiphertext = crypto.protectLocal(body),
+                        createdAt = parseTimestamp(pending.createdAt),
+                        direction = "incoming",
+                        status = "delivered",
+                        envelopeJson = null,
+                        conversationType = pending.conversationType,
                     ),
                 )
-                throw IllegalStateException(
-                    "The sender account is no longer available; this encrypted message was not acknowledged.",
-                )
+                api.markDelivered(authorization, pending.id)
+                if (!body.startsWith("nvreact:")) received++
+            } catch (error: HttpException) {
+                if (error.code() in listOf(401, 403)) throw error
             }
-            val senderKey = sender.publicKey ?: error("The sender has no verified native key.")
-            if (sender.trustedPublicKeyFingerprint != crypto.fingerprint(senderKey)) {
-                throw SecurityException(
-                    "An encrypted message is waiting. Compare and verify the sender's safety code in their conversation first.",
-                )
-            }
-            val conversationId = pending.conversationId ?: pending.senderId
-            val body = crypto.decrypt(
-                pending.envelope,
-                pending.id,
-                account.id,
-                senderKey,
-                contextId = pending.conversationId,
-            )
-            dao.saveMessage(
-                NativeMessageEntity(
-                    id = pending.id,
-                    accountId = account.id,
-                    conversationId = conversationId,
-                    senderId = pending.senderId,
-                    bodyCiphertext = crypto.protectLocal(body),
-                    createdAt = parseTimestamp(pending.createdAt),
-                    direction = "incoming",
-                    status = "delivered",
-                    envelopeJson = null,
-                    conversationType = pending.conversationType,
-                ),
-            )
-            api.markDelivered(authorization, pending.id)
         }
+        return received
     }
 
     suspend fun markConversationRead(conversationId: String) {
@@ -355,7 +341,7 @@ class NativeRepository(
                     }
                     dao.updateStatus(account.id, message.id, "sent")
                 } catch (error: HttpException) {
-                    if (error.code() !in 500..599 && error.code() != 409) throw error
+                    if (error.code() in listOf(401, 403)) throw error // otherwise keep it queued and carry on
                 } catch (_: java.io.IOException) {
                     return
                 }
@@ -380,7 +366,7 @@ class NativeRepository(
                 )
                 dao.updateStatus(account.id, message.id, "sent")
             } catch (error: HttpException) {
-                if (error.code() !in 500..599 && error.code() != 409) throw error
+                if (error.code() in listOf(401, 403)) throw error // otherwise keep it queued and carry on
             } catch (_: java.io.IOException) {
                 return
             }
