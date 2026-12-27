@@ -22,6 +22,8 @@ import androidx.compose.ui.window.DialogProperties
 
 object Privacy {
     var locked by mutableStateOf(false)
+    var ownPhoto: String? = null
+    var protectedPhotos = 0
     private var leftAt = 1L // 1 = fresh start, 0 = in use
     fun prefs(context: Context) = context.getSharedPreferences("privacy", Context.MODE_PRIVATE)
     fun start(activity: Activity) {
@@ -33,7 +35,7 @@ object Privacy {
     fun stop() { if (!locked) leftAt = System.currentTimeMillis() }
     fun applyScreenshots(activity: Activity) {
         val flag = WindowManager.LayoutParams.FLAG_SECURE
-        if (prefs(activity).getBoolean("secure", false)) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        if (protectedPhotos > 0 || prefs(activity).getBoolean("secure", false)) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
     }
 }
 
@@ -84,5 +86,39 @@ fun PrivacySwitches() {
             Privacy.prefs(context).edit().putBoolean("secure", it).apply()
             (context as? Activity)?.let { activity -> Privacy.applyScreenshots(activity) }
         })
+    }
+}
+
+private fun android.content.Context.activity(): Activity? =
+    this as? Activity ?: (this as? android.content.ContextWrapper)?.baseContext?.activity()
+
+/** Blocks screenshots and screen recording while this is on screen. */
+@Composable
+fun ProtectScreen() {
+    val context = LocalContext.current
+    DisposableEffect(Unit) {
+        val activity = context.activity()
+        Privacy.protectedPhotos++
+        activity?.let { Privacy.applyScreenshots(it) }
+        onDispose {
+            Privacy.protectedPhotos--
+            activity?.let { Privacy.applyScreenshots(it) }
+        }
+    }
+}
+
+/** Full-size view of a profile photo in a window that can't be captured. */
+@Composable
+fun PhotoViewer(name: String, photo: androidx.compose.ui.graphics.ImageBitmap, onClose: () -> Unit) {
+    Dialog(
+        onDismissRequest = onClose,
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+    ) {
+        Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
+            androidx.compose.foundation.Image(photo, contentDescription = "$name profile photo", modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(16.dp))
+            Text(name, color = Color.White, fontSize = 20.sp)
+            TextButton(onClick = onClose) { Text("Close") }
+        }
     }
 }

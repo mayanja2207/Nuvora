@@ -24,10 +24,15 @@ object Prefs {
         private set
     var wallpaperIndex by mutableStateOf(0)
         private set
+    var hidePresence by mutableStateOf(false)
+    var bigText by mutableStateOf(false)
+        private set
+    fun setBig(context: Context, on: Boolean) { bigText = on; store(context).edit().putBoolean("big", on).apply() }
     private fun store(context: Context) = context.getSharedPreferences("extras", Context.MODE_PRIVATE)
     fun load(context: Context) {
         pinned = store(context).getStringSet("pinned", emptySet()).orEmpty().toSet()
         wallpaperIndex = store(context).getInt("wallpaper", 0)
+        bigText = store(context).getBoolean("big", false)
     }
     fun togglePin(context: Context, id: String) {
         pinned = if (id in pinned) pinned - id else pinned + id
@@ -38,6 +43,10 @@ object Prefs {
     @Composable
     fun WallpaperPicker() {
         val context = LocalContext.current
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Large message text", color = Color(0xFFEAF0FF), modifier = Modifier.weight(1f))
+            androidx.compose.material3.Switch(checked = bigText, onCheckedChange = { setBig(context, it) })
+        }
         Text("Chat wallpaper", color = Color(0xFFEAF0FF))
         Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             wallpapers.forEachIndexed { index, color ->

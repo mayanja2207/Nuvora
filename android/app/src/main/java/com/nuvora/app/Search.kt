@@ -33,8 +33,18 @@ fun PeopleResults(token: String, query: String, onOpen: (String, String) -> Unit
             people = withContext(Dispatchers.IO) {
                 val url = (BuildConfig.API_BASE_URL + "api/native/search").toHttpUrl().newBuilder().addQueryParameter("q", term).build()
                 searchClient.newCall(Request.Builder().url(url).header("Authorization", "Bearer $token").build()).execute().use {
-                    check(it.isSuccessful)
-                    val list = JSONArray(it.body!!.string())
+                    val list = if (it.code == 404) {
+                        val exact = (BuildConfig.API_BASE_URL + "api/users/search").toHttpUrl().newBuilder().addPathSegment(term).build()
+                        searchClient.newCall(Request.Builder().url(exact).header("Authorization", "Bearer $token").build()).execute().use { old ->
+                            if (old.code == 404) JSONArray() else {
+                                check(old.isSuccessful) { "error ${old.code}" }
+                                JSONArray().put(org.json.JSONObject(old.body!!.string()))
+                            }
+                        }
+                    } else {
+                        check(it.isSuccessful) { "error ${it.code}" }
+                        JSONArray(it.body!!.string())
+                    }
                     (0 until list.length()).map { i ->
                         val o = list.getJSONObject(i)
                         Person(o.getString("id"), o.getString("username"), o.getString("nickname"))
@@ -45,7 +55,7 @@ fun PeopleResults(token: String, query: String, onOpen: (String, String) -> Unit
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            status = "Search failed. Check your connection and try again."
+            status = "Search failed (${e.message ?: "no connection"}). Try again in a minute."
         }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {

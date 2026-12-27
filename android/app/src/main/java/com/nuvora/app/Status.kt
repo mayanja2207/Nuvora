@@ -1,0 +1,217 @@
+package com.nuvora.app
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.ContactsContract.CommonDataKinds.Phone
+import android.util.Base64
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val web = OkHttpClient()
+private val Ink = Color(0xFFEAF0FF)
+private val Muted = Color(0xFFA6B5D8)
+
+private suspend fun call(token: String, path: String, method: String = "GET", body: JSONObject? = null): String = withContext(Dispatchers.IO) {
+    val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/" + path)
+        .header("Authorization", "Bearer $token")
+        .method(method, body?.toString()?.toRequestBody("application/json".toMediaType()))
+    web.newCall(request.build()).execute().use {
+        check(it.isSuccessful) { "Server error ${it.code}. Is the server updated?" }
+        it.body!!.string()
+    }
+}
+
+private fun toast(context: Context, e: Throwable) = Toast.makeText(context, e.message ?: "Something went wrong", Toast.LENGTH_LONG).show()
+
+private fun smallPhoto(context: Context, uri: Uri): String {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, bounds) }
+    var sample = 1
+    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
+    val bitmap = context.contentResolver.openInputStream(uri)!!.use {
+        BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+    }!!
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(Bitmap.CompressFormat.JPEG, 75, out)
+    return Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+}
+
+/** Status updates disappear after 24 hours. */
+@Composable
+fun StatusPage(token: String, audience: List<String>) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var feed by remember { mutableStateOf(emptyList<JSONObject>()) }
+    var draft by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf<JSONObject?>(null) }
+    var reload by remember { mutableStateOf(0) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(reload) {
+        while (true) {
+            try {
+                val list = JSONArray(call(token, "statuses"))
+                feed = (0 until list.length()).map { list.getJSONObject(it) }
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
+            delay(20_000)
+        }
+    }
+    fun post(photo: Uri?) {
+        scope.launch {
+            busy = true
+            try {
+                val body = JSONObject().put("text", draft.trim()).put("audience", JSONArray(audience))
+                if (photo != null) body.put("photo", withContext(Dispatchers.IO) { smallPhoto(context, photo) })
+                call(token, "statuses", "POST", body)
+                draft = ""; reload++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
+            busy = false
+        }
+    }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) post(it) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        OutlinedTextField(draft, { draft = it.take(500) }, Modifier.fillMaxWidth(), placeholder = { Text("What's on your mind?") })
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { post(null) }, enabled = !busy && draft.isNotBlank()) { Text("Post text") }
+            Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("📷 Photo") }
+        }
+        Text("Shared with your contacts for 24 hours. Status is not end-to-end encrypted.", color = Muted, fontSize = 11.sp)
+        LazyColumn(Modifier.weight(1f)) {
+            items(feed, key = { it.getString("id") }) { item ->
+                Column(Modifier.fillMaxWidth().clickable { open = item }.padding(vertical = 10.dp)) {
+                    Text(if (item.getBoolean("mine")) "My status" else item.getString("name"), color = Ink, fontSize = 16.sp)
+                    Text(if (item.getBoolean("hasPhoto")) "📷 Photo" else item.getString("text"), color = Muted, maxLines = 1)
+                }
+            }
+        }
+    }
+    open?.let { item ->
+        var detail by remember(item) { mutableStateOf<JSONObject?>(null) }
+        LaunchedEffect(item) {
+            try { detail = JSONObject(call(token, "statuses/" + item.getString("id"))) }
+            catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e); open = null }
+        }
+        AlertDialog(
+            onDismissRequest = { open = null },
+            title = { Text(if (item.getBoolean("mine")) "My status" else item.getString("name")) },
+            text = {
+                Column {
+                    val photo = detail?.optString("photo").orEmpty()
+                    val bitmap = remember(photo) {
+                        if (photo.isEmpty()) null else runCatching {
+                            val bytes = Base64.decode(photo, Base64.DEFAULT)
+                            BitmapFactory.decodeByteArray(bytes, 0, bytes.size).asImageBitmap()
+                        }.getOrNull()
+                    }
+                    bitmap?.let { Image(it, contentDescription = "Status photo", modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) }
+                    Text(item.getString("text"), fontSize = 18.sp)
+                    val viewers = detail?.optJSONArray("viewers")
+                    if (viewers != null) Text("👁 " + viewers.length() + "  " + (0 until viewers.length()).joinToString { viewers.getString(it) })
+                }
+            },
+            confirmButton = { TextButton(onClick = { open = null }) { Text("Close") } },
+            dismissButton = if (item.getBoolean("mine")) { {
+                TextButton(onClick = {
+                    scope.launch {
+                        try { call(token, "statuses/" + item.getString("id"), "DELETE"); open = null; reload++ }
+                        catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
+                    }
+                }) { Text("Delete") }
+            } } else null,
+        )
+    }
+}
+
+/** Read receipt switch, plus whether this account is premium. */
+object Membership { var premium by mutableStateOf(false) }
+
+@Composable
+fun ReceiptSwitch(token: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var on by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(token) {
+        runCatching { JSONObject(call(token, "privacy")) }.onSuccess { on = it.getBoolean("readReceipts"); Membership.premium = it.getBoolean("premium") }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Read receipts", color = Ink, modifier = Modifier.weight(1f))
+        Switch(checked = on ?: true, enabled = on != null, onCheckedChange = { value ->
+            scope.launch {
+                try { call(token, "privacy", "PATCH", JSONObject().put("readReceipts", value)); on = value }
+                catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
+            }
+        })
+    }
+    Text(
+        if (Membership.premium) "Premium: you can hide yours and still see others'."
+        else "If you hide read receipts or last seen, you won't see other people's either.",
+        color = Muted, fontSize = 11.sp,
+    )
+}
+
+fun inviteText() = "Join me on NUVORA: https://github.com/mayanja2207/Nuvora/releases/download/android-latest/nuvora.apk"
+
+/** Phone contacts with an Invite button. Opens the SMS app; nothing is sent automatically. */
+@Composable
+fun InviteContacts() {
+    val context = LocalContext.current
+    var show by remember { mutableStateOf(false) }
+    var people by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { show = it }
+    TextButton(onClick = {
+        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED) show = true
+        else permission.launch(android.Manifest.permission.READ_CONTACTS)
+    }) { Text("✉ Invite friends from your contacts") }
+    if (!show) return
+    LaunchedEffect(Unit) {
+        people = withContext(Dispatchers.IO) {
+            val found = mutableListOf<Pair<String, String>>()
+            context.contentResolver.query(Phone.CONTENT_URI, arrayOf(Phone.DISPLAY_NAME, Phone.NUMBER), null, null, Phone.DISPLAY_NAME)?.use {
+                while (it.moveToNext()) found.add((it.getString(0) ?: "") to (it.getString(1) ?: ""))
+            }
+            found.distinctBy { it.second.filter(Char::isDigit).takeLast(9) }
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { show = false },
+        title = { Text("Invite to NUVORA") },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(people) { (name, number) ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) { Text(name); Text(number, fontSize = 11.sp) }
+                        TextButton(onClick = {
+                            val sms = Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)).putExtra("sms_body", inviteText())
+                            runCatching { context.startActivity(sms) }.onFailure { toast(context, it) }
+                        }) { Text("Invite") }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { show = false }) { Text("Close") } },
+    )
+}

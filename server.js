@@ -1048,16 +1048,19 @@ app.post("/api/native/messages/:messageId/read", requireUser, async (req, res, n
 app.get("/api/native/receipts", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id AS message_id, MIN(recipient_id::text)::uuid AS recipient_id,
-              CASE WHEN BOOL_AND(read_at IS NOT NULL) THEN 'read' ELSE 'delivered' END AS status,
-              MAX(COALESCE(read_at, delivered_at)) AS at
-       FROM native_inbox
-       WHERE sender_id = $1
-       GROUP BY id
+      `SELECT i.id AS message_id, MIN(i.recipient_id::text)::uuid AS recipient_id,
+              CASE WHEN BOOL_AND(i.read_at IS NOT NULL) AND BOOL_AND(reader.read_receipts)
+                        AND BOOL_AND(me.read_receipts OR me.premium) THEN 'read' ELSE 'delivered' END AS status,
+              MAX(COALESCE(i.read_at, i.delivered_at)) AS at
+       FROM native_inbox i
+       JOIN users reader ON reader.id::text = i.recipient_id::text
+       JOIN users me ON me.id::text = i.sender_id::text
+       WHERE i.sender_id = $1
+       GROUP BY i.id
        HAVING BOOL_AND(delivered_at IS NOT NULL)
          AND (BOOL_OR(delivered_at IS NOT NULL AND NOT sender_saw_delivery)
            OR BOOL_OR(read_at IS NOT NULL AND NOT sender_saw_read))
-       ORDER BY MAX(created_at)`,
+       ORDER BY MAX(i.created_at)`,
       [req.user.id],
     );
     res.json(rows);
@@ -1192,6 +1195,71 @@ app.get("/api/native/search", requireUser, async (req, res, next) => {
     next(error);
   }
 });
+
+async function privacyOf(userId) {
+  const { rows } = await pool.query("SELECT read_receipts, premium FROM users WHERE id = $1", [userId]);
+  return { readReceipts: rows[0].read_receipts, premium: rows[0].premium };
+}
+const handled = (handler) => (req, res, next) => handler(req, res).catch(next);
+
+app.get("/api/native/privacy", requireUser, handled(async (req, res) => res.json(await privacyOf(req.user.id))));
+
+app.patch("/api/native/privacy", requireUser, handled(async (req, res) => {
+  if (typeof req.body?.readReceipts !== "boolean") return res.status(400).json({ error: "Invalid setting." });
+  await pool.query("UPDATE users SET read_receipts = $2 WHERE id = $1", [req.user.id, req.body.readReceipts]);
+  res.json({});
+}));
+
+const freshStatus = "s.created_at > NOW() - INTERVAL '24 hours' AND (s.user_id = $1 OR $1 = ANY(s.audience))";
+
+app.post("/api/native/statuses", requireUser, handled(async (req, res) => {
+  const text = String(req.body?.text || "").slice(0, 500);
+  const photo = req.body?.photo ? String(req.body.photo) : null;
+  const audience = Array.isArray(req.body?.audience) ? req.body.audience.filter(validUserId).slice(0, 1000) : [];
+  if ((!text && !photo) || (photo && !readMedia(photo, maxImageBytes))) {
+    return res.status(400).json({ error: "Add some text or a smaller photo." });
+  }
+  await pool.query("DELETE FROM native_statuses WHERE created_at < NOW() - INTERVAL '24 hours'");
+  const count = await pool.query("SELECT COUNT(*) AS n FROM native_statuses WHERE user_id = $1", [String(req.user.id)]);
+  if (Number(count.rows[0].n) >= 10) return res.status(429).json({ error: "You can have 10 statuses at a time." });
+  await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience) VALUES ($1, $2, $3, $4, $5)",
+    [randomUUID(), String(req.user.id), text, photo, audience.map(String)]);
+  res.status(201).json({});
+}));
+
+app.get("/api/native/statuses", requireUser, handled(async (req, res) => {
+  const me = String(req.user.id);
+  const { rows } = await pool.query(
+    `SELECT s.id, s.user_id, s.body, s.photo IS NOT NULL AS has_photo, u.nickname
+     FROM native_statuses s JOIN users u ON u.id::text = s.user_id
+     WHERE ${freshStatus} AND u.banned = FALSE ORDER BY s.created_at DESC LIMIT 100`, [me]);
+  res.json(rows.map((r) => ({ id: r.id, name: r.nickname, text: r.body, hasPhoto: r.has_photo, mine: r.user_id === me })));
+}));
+
+app.get("/api/native/statuses/:id", requireUser, handled(async (req, res) => {
+  const me = String(req.user.id);
+  const { rows } = await pool.query(
+    `SELECT s.user_id, s.photo FROM native_statuses s WHERE ${freshStatus} AND s.id = $2`, [me, req.params.id]);
+  if (!rows[0]) return res.status(404).json({ error: "That status has expired." });
+  const privacy = await privacyOf(req.user.id);
+  const result = { photo: rows[0].photo || "" };
+  if (rows[0].user_id !== me) {
+    if (privacy.readReceipts) {
+      await pool.query("INSERT INTO native_status_views (status_id, viewer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.params.id, me]);
+    }
+  } else if (privacy.readReceipts || privacy.premium) {
+    const viewers = await pool.query(
+      `SELECT u.nickname FROM native_status_views v JOIN users u ON u.id::text = v.viewer_id WHERE v.status_id = $1`,
+      [req.params.id]);
+    result.viewers = viewers.rows.map((r) => r.nickname);
+  }
+  res.json(result);
+}));
+
+app.delete("/api/native/statuses/:id", requireUser, handled(async (req, res) => {
+  await pool.query("DELETE FROM native_statuses WHERE id = $1 AND user_id = $2", [req.params.id, String(req.user.id)]);
+  res.json({});
+}));
 
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {

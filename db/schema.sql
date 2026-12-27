@@ -203,3 +203,19 @@ CREATE TABLE IF NOT EXISTS native_files (
   data BYTEA NOT NULL,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS read_receipts BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS premium BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS native_statuses (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  body TEXT NOT NULL DEFAULT '',
+  photo TEXT,
+  audience TEXT[] NOT NULL DEFAULT '{}',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TABLE IF NOT EXISTS native_status_views (
+  status_id TEXT NOT NULL REFERENCES native_statuses(id) ON DELETE CASCADE,
+  viewer_id TEXT NOT NULL,
+  PRIMARY KEY (status_id, viewer_id)
+);
