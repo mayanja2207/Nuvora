@@ -114,13 +114,13 @@ import kotlinx.coroutines.launch
 import android.content.pm.PackageManager
 import retrofit2.HttpException
 
-private val Midnight = Color(0xFF080D23)
-private val ElectricBlue = Color(0xFF2563EB)
-private val ElectricViolet = Color(0xFF7547F5)
+private val Midnight = Color(0xFF070B24)
+private val ElectricBlue = Color(0xFF2F9BFF)
+private val ElectricViolet = Color(0xFF7C3AED)
 private val IceWhite = Color(0xFFEAF0FF)
 private val SecondaryText = Color(0xFFA6B5D8)
-private val Panel = Color(0xFF111A35)
-private val PanelLight = Color(0xFF19264C)
+private val Panel = Color(0xFF10163A)
+private val PanelLight = Color(0xFF1A2150)
 private val OnlineGreen = Color(0xFF42D6A4)
 private val ErrorRed = Color(0xFFFF858C)
 private val CallingCodes = listOf(
@@ -935,6 +935,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
     val state by viewModel.state.collectAsState()
     val nav = rememberNavController()
     val context = LocalContext.current
+    state.session?.let { CallHost(it.token) }
     val contactsPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
@@ -1403,26 +1404,52 @@ private fun HomeHub(
             "Settings" -> viewModel.loadPrivacy()
         }
     }
+    var query by remember { mutableStateOf("") }
+    var menu by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val logo = remember { context.assets.open("app-icon-192.png").use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
+    val chatArea = tab in listOf("Chats", "Groups", "Channels")
     PageBackground {
-        Column(
-            Modifier.fillMaxSize()
-                .padding(WindowInsets.navigationBars.asPaddingValues()),
-        ) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("NUVORA", color = IceWhite, fontWeight = FontWeight.Bold, letterSpacing = 2.4.sp, fontSize = 18.sp)
-                    Text("Beyond messages. Beyond distance.", color = SecondaryText, fontSize = 10.sp)
+        Column(Modifier.fillMaxSize().padding(WindowInsets.navigationBars.asPaddingValues())) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Image(logo, contentDescription = null, modifier = Modifier.size(38.dp).clip(CircleShape))
+                Spacer(Modifier.width(10.dp))
+                Text(if (chatArea) "NUVORA" else tab, color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Box {
+                    TextButton(onClick = { menu = true }) { Text("⋮", color = IceWhite, fontSize = 24.sp) }
+                    androidx.compose.material3.DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Notifications") }, onClick = { menu = false; onNotifications() })
+                        androidx.compose.material3.DropdownMenuItem(text = { Text("Refresh") }, onClick = { menu = false; viewModel.refresh() })
+                    }
                 }
-                TextButton(onClick = onNotifications) { Text("♧", color = IceWhite, fontSize = 21.sp) }
-                TextButton(onClick = onProfile) { Text(state.profile?.nickname?.take(1)?.uppercase() ?: "◉", color = IceWhite) }
             }
             ConnectionBanner(state.connection, state.encryptionReady)
+            if (tab == "Chats") {
+                OutlinedTextField(
+                    value = query, onValueChange = { query = it }, singleLine = true,
+                    placeholder = { Text("⌕  Search Chats", color = SecondaryText) },
+                    shape = RoundedCornerShape(28.dp), colors = fieldColors(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                )
+            }
+            if (chatArea) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).background(Panel, RoundedCornerShape(28.dp)).padding(4.dp)) {
+                    listOf("Chats" to "All Chats", "Groups" to "Groups", "Channels" to "Channels").forEach { (key, label) ->
+                        Text(
+                            if (key == "Chats") "$label  ${state.conversations.size}" else label,
+                            color = if (tab == key) ElectricBlue else SecondaryText,
+                            fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            modifier = Modifier.weight(1f).clip(RoundedCornerShape(24.dp))
+                                .background(if (tab == key) PanelLight else Color.Transparent)
+                                .clickable { tab = key }.padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    "Chats" -> ChatsPage(state, onOpenChat, onContacts = { tab = "Contacts" }, onRefresh = viewModel::refresh)
+                    "Chats" -> ChatsPage(state, query, onOpenChat, onContacts = { tab = "Contacts" })
                     "Contacts" -> ContactsPage(
                         state = state,
                         onSearch = viewModel::loadContact,
@@ -1436,11 +1463,6 @@ private fun HomeHub(
                         onCreate = { viewModel.startChannelCreation(); onCreateChannel() },
                         onOpenChannel = onOpenChannel,
                     )
-                    "Calls" -> UnsupportedPage(
-                        title = "Voice & video calls",
-                        subtitle = "Calling is not available from the connected backend yet. NUVORA will not start a fake call.",
-                        icon = "⌕",
-                    )
                     else -> SettingsPage(
                         state = state,
                         onPrivacy = viewModel::setPrivacy,
@@ -1450,62 +1472,63 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, onSelect = { tab = it })
+            BottomNavigation(selected = tab, onSelect = { if (it == "Profile") onProfile() else tab = it })
         }
     }
 }
 
 @Composable
-private fun ChatsPage(
-    state: AppState,
-    onOpenChat: (String, String) -> Unit,
-    onContacts: () -> Unit,
-    onRefresh: () -> Unit,
-) {
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("Chats", color = IceWhite, fontSize = 27.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = onRefresh) { Text("Sync", color = ElectricBlue) }
-            TextButton(onClick = onContacts) { Text("+ New", color = IceWhite) }
-        }
-        if (state.conversations.isEmpty()) {
-            EmptyState(
-                icon = "✦",
-                title = "Your conversations start here",
-                subtitle = "Find someone by username to begin an encrypted conversation.",
-                action = "Find people",
-                onAction = onContacts,
-            )
-        } else {
-            LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 12.dp)) {
-                items(state.conversations, key = { it.id }) { chat ->
-                    ChatRow(chat) { onOpenChat(chat.id, chat.nickname) }
+private fun ChatsPage(state: AppState, query: String, onOpenChat: (String, String) -> Unit, onContacts: () -> Unit) {
+    val chats = state.conversations.filter { it.nickname.contains(query.trim(), ignoreCase = true) }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            if (state.conversations.isEmpty()) {
+                EmptyState(
+                    icon = "✦",
+                    title = "Your conversations start here",
+                    subtitle = "Find someone by username to begin an encrypted conversation.",
+                    action = "Find people",
+                    onAction = onContacts,
+                )
+            } else {
+                LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp)) {
+                    items(chats, key = { it.id }) { chat -> ChatRow(chat) { onOpenChat(chat.id, chat.nickname) } }
                 }
             }
+            Feedback(state)
         }
-        Feedback(state)
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(18.dp).size(58.dp).clip(CircleShape)
+                .background(ElectricViolet).clickable(onClick = onContacts),
+            contentAlignment = Alignment.Center,
+        ) { Text("✎", color = Color.White, fontSize = 26.sp) }
     }
 }
+
+private fun chatTime(timestamp: String?): String = runCatching {
+    val input = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US)
+    input.timeZone = java.util.TimeZone.getTimeZone("UTC")
+    val date = input.parse(timestamp!!.take(19))!!
+    val pattern = if (android.text.format.DateUtils.isToday(date.time)) "HH:mm" else "d MMM"
+    java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(date)
+}.getOrDefault("")
 
 @Composable
 private fun ChatRow(chat: Conversation, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PhotoAvatar(chat.nickname, chat.photoUrl, 48.dp)
-        Spacer(Modifier.width(13.dp))
+        PhotoAvatar(chat.nickname, chat.photoUrl, 58.dp)
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.nickname, color = IceWhite, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                PresenceLabel(chat.online, chat.lastSeenAt, compact = true)
+                Text(chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                Text(chatTime(chat.lastMessageAt), color = SecondaryText, fontSize = 12.sp)
             }
-            Text("🔒  Encrypted conversation", color = SecondaryText, fontSize = 12.sp)
+            Spacer(Modifier.height(4.dp))
+            Text(if (chat.online == true) "online" else "🔒 Encrypted conversation", color = if (chat.online == true) ElectricBlue else SecondaryText, fontSize = 14.sp)
         }
-        Text("›", color = SecondaryText, fontSize = 22.sp)
     }
 }
 
@@ -1885,6 +1908,7 @@ private fun ConversationScreen(
                     Text(contact?.nickname ?: "Conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
                 }
+                TextButton(onClick = { contact?.let { CallRequest.target = it.id to it.nickname } }, enabled = contact != null) { Text("✆ Call", color = ElectricBlue) }
                 TextButton(onClick = onRefresh) { Text("↻", color = ElectricBlue, fontSize = 21.sp) }
             }
             HorizontalDivider(color = Color(0xFF1D2A4E))
@@ -2340,19 +2364,18 @@ private fun UnsupportedPage(title: String, subtitle: String, icon: String) {
 
 @Composable
 private fun BottomNavigation(selected: String, onSelect: (String) -> Unit) {
-    val options = listOf("Chats" to "◉", "Contacts" to "♙", "Groups" to "♧", "Channels" to "◎", "Calls" to "⌕", "Settings" to "⚙")
-    HorizontalDivider(color = Color(0xFF26355C))
-    Row(
-        Modifier.fillMaxWidth().background(Color(0xFF080D23).copy(alpha = 0.96f)).padding(vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-    ) {
+    val options = listOf("Chats" to "💬", "Contacts" to "👤", "Settings" to "⚙", "Profile" to "★")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).background(Panel, RoundedCornerShape(36.dp)).padding(5.dp)) {
         options.forEach { (label, icon) ->
+            val active = selected == label || (label == "Chats" && selected in listOf("Groups", "Channels"))
             Column(
-                Modifier.weight(1f).clickable { onSelect(label) }.padding(vertical = 4.dp),
+                Modifier.weight(1f).clip(RoundedCornerShape(30.dp))
+                    .background(if (active) PanelLight else Color.Transparent)
+                    .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(icon, color = if (selected == label) ElectricBlue else SecondaryText, fontSize = 17.sp)
-                Text(label, color = if (selected == label) IceWhite else SecondaryText, fontSize = 9.sp)
+                Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
+                Text(label, color = if (active) ElectricBlue else IceWhite, fontSize = 12.sp)
             }
         }
     }

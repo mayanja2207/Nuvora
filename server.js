@@ -1086,6 +1086,61 @@ app.post("/api/native/receipts/ack", requireUser, async (req, res, next) => {
   }
 });
 
+// Voice call setup. Calls live in memory only; audio never passes through this server.
+const calls = new Map();
+const validSdp = (value) => typeof value === "string" && value.startsWith("v=0") && value.length < 100000;
+function liveCall(id) {
+  for (const [key, call] of calls) {
+    const limit = call.ended ? 60000 : call.answer ? 4 * 3600000 : 60000;
+    if (Date.now() - call.at > limit) calls.delete(key);
+  }
+  return calls.get(id);
+}
+const isMember = (call, user) => call && (call.from === String(user.id) || call.to === String(user.id));
+
+app.post("/api/native/calls", requireUser, (req, res) => {
+  const to = String(req.body?.calleeId || "");
+  const from = String(req.user.id);
+  if (!to || to === from || !validSdp(req.body?.offer)) return res.status(400).json({ error: "Invalid call." });
+  liveCall();
+  for (const [key, call] of calls) if (call.from === from) calls.delete(key);
+  const id = String(Date.now()) + Math.random().toString(36).slice(2, 10);
+  calls.set(id, { from, to, name: req.user.nickname || req.user.username || "NUVORA user", offer: req.body.offer, at: Date.now() });
+  res.json({ id });
+});
+
+app.get("/api/native/calls/incoming", requireUser, (req, res) => {
+  liveCall();
+  for (const [id, call] of calls) {
+    if (call.to === String(req.user.id) && !call.answer && !call.ended) {
+      return res.json({ id, name: call.name, offer: call.offer });
+    }
+  }
+  res.json({});
+});
+
+app.get("/api/native/calls/:id", requireUser, (req, res) => {
+  const call = liveCall(req.params.id);
+  if (!isMember(call, req.user)) return res.json({ ended: true });
+  res.json({ ended: Boolean(call.ended), answer: call.answer });
+});
+
+app.post("/api/native/calls/:id/answer", requireUser, (req, res) => {
+  const call = liveCall(req.params.id);
+  if (!call || call.to !== String(req.user.id) || call.ended || !validSdp(req.body?.answer)) {
+    return res.status(409).json({ error: "This call is no longer available." });
+  }
+  call.answer = req.body.answer;
+  call.at = Date.now();
+  res.json({});
+});
+
+app.post("/api/native/calls/:id/end", requireUser, (req, res) => {
+  const call = liveCall(req.params.id);
+  if (isMember(call, req.user)) { call.ended = true; call.at = Date.now(); }
+  res.json({});
+});
+
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
