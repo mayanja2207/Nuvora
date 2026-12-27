@@ -16,7 +16,7 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 class NativeCrypto(private val accountId: String) {
-    private val rsaAlias = "com.nuvora.app.rsa.$accountId"
+    private val rsaAlias = "com.nuvora.app.rsa2.$accountId"
     private val localAesAlias = "com.nuvora.app.local.$accountId"
 
     fun fingerprint(publicKey: String): String =
@@ -37,6 +37,7 @@ class NativeCrypto(private val accountId: String) {
                     .setKeySize(2048)
                     .setDigests(KeyProperties.DIGEST_SHA256, KeyProperties.DIGEST_SHA1)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_RSA_OAEP)
+                    .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
                     .build(),
             )
             generator.generateKeyPair()

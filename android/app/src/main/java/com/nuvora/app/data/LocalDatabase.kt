@@ -50,6 +50,15 @@ interface NativeDao {
     )
     fun observeMessages(accountId: String, conversationId: String): Flow<List<NativeMessageEntity>>
 
+    @Query(
+        "SELECT * FROM native_messages AS m WHERE accountId = :accountId AND createdAt = " +
+            "(SELECT MAX(createdAt) FROM native_messages WHERE accountId = :accountId AND conversationId = m.conversationId)",
+    )
+    suspend fun latestMessages(accountId: String): List<NativeMessageEntity>
+
+    @Query("SELECT * FROM native_messages WHERE accountId = :accountId AND direction = 'incoming' AND status != 'read'")
+    suspend fun allUnread(accountId: String): List<NativeMessageEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMessage(message: NativeMessageEntity)
 

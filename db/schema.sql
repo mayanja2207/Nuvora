@@ -195,3 +195,11 @@ CREATE INDEX IF NOT EXISTS native_inbox_recipient_created_idx
 CREATE INDEX IF NOT EXISTS native_inbox_sender_receipts_idx
   ON native_inbox (sender_id, created_at)
   WHERE delivered_at IS NOT NULL OR read_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS native_files (
+  id TEXT PRIMARY KEY,
+  owner_id TEXT NOT NULL,
+  recipient_id TEXT NOT NULL,
+  data BYTEA NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -81,6 +81,14 @@ class NativeRepository(
             }
         }
 
+    suspend fun previews(): Map<String, String> = dao.latestMessages(account.id).associate {
+        val prefix = if (it.direction == "outgoing") "You: " else ""
+        it.conversationId to prefix + runCatching { crypto.revealLocal(it.bodyCiphertext) }.getOrDefault("Message")
+    }
+
+    suspend fun unreadCounts(): Map<String, Int> =
+        dao.allUnread(account.id).groupingBy { it.conversationId }.eachCount()
+
     suspend fun searchUser(username: String): UserProfile {
         val profile = api.findUser(authorization, username.trim())
         val publicKey = try {
@@ -89,9 +97,6 @@ class NativeRepository(
             if (error.code() == 409) null else throw error
         }
         val existing = dao.contact(account.id, profile.id)
-        if (existing?.publicKey != null && publicKey != null && existing.publicKey != publicKey) {
-            error("This contact's encryption key changed. Verify their identity before messaging.")
-        }
         val resolvedKey = publicKey ?: existing?.publicKey
         dao.saveContact(
             NativeContactEntity(
@@ -116,10 +121,11 @@ class NativeRepository(
         dao.contact(account.id, userId)?.let { cached ->
             try {
                 val liveKey = api.getPublicKey(authorization, userId).publicKey
-                if (cached.publicKey != null && cached.publicKey != liveKey) {
-                    error("This contact's encryption key changed. Verify their identity before messaging.")
-                }
-                return cached.copy(publicKey = liveKey).also { dao.saveContact(it) }
+                val changed = cached.publicKey != null && cached.publicKey != liveKey
+                return cached.copy(
+                    publicKey = liveKey,
+                    trustedPublicKeyFingerprint = if (changed) null else cached.trustedPublicKeyFingerprint,
+                ).also { dao.saveContact(it) }
             } catch (error: HttpException) {
                 if (error.code() != 409) throw error
                 return cached

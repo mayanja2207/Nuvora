@@ -1141,6 +1141,58 @@ app.post("/api/native/calls/:id/end", requireUser, (req, res) => {
   res.json({});
 });
 
+// Temporary relay for files already encrypted on the sender's phone. Removed after 3 days.
+app.post("/api/native/files", requireUser, express.raw({ type: "application/octet-stream", limit: "11mb" }), async (req, res, next) => {
+  const to = String(req.query.to || "");
+  if (!validUserId(to) || !Buffer.isBuffer(req.body) || !req.body.length) {
+    return res.status(400).json({ error: "Invalid file." });
+  }
+  try {
+    await pool.query("DELETE FROM native_files WHERE created_at < NOW() - INTERVAL '3 days'");
+    // Keep the small free database from filling up.
+    const { rows } = await pool.query("SELECT COALESCE(SUM(octet_length(data)), 0) AS used FROM native_files");
+    if (Number(rows[0].used) + req.body.length > 300 * 1024 * 1024) {
+      return res.status(507).json({ error: "File storage is full. Try again later." });
+    }
+    const id = randomUUID();
+    await pool.query("INSERT INTO native_files (id, owner_id, recipient_id, data) VALUES ($1, $2, $3, $4)",
+      [id, String(req.user.id), to, req.body]);
+    res.status(201).json({ id });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/native/files/:id", requireUser, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT data FROM native_files WHERE id = $1 AND (owner_id = $2 OR recipient_id = $2)",
+      [req.params.id, String(req.user.id)],
+    );
+    if (!rows[0]) return res.status(404).json({ error: "File not found." });
+    res.type("application/octet-stream").send(rows[0].data);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/native/search", requireUser, async (req, res, next) => {
+  const term = String(req.query.q || "").trim().toLowerCase().slice(0, 30);
+  if (term.length < 3) return res.json([]);
+  const pattern = term.replace(/[\\%_]/g, "\\$&") + "%";
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, username, nickname FROM users
+       WHERE banned = FALSE AND id <> $2 AND (LOWER(username) LIKE $1 OR LOWER(nickname) LIKE $1)
+       ORDER BY LOWER(username) LIMIT 10`,
+      [pattern, req.user.id],
+    );
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(

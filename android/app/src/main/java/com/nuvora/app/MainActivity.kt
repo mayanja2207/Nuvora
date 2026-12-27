@@ -15,6 +15,7 @@ import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,6 +32,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -207,14 +209,26 @@ class MainActivity : ComponentActivity() {
         AccountViewModel.Factory(applicationContext)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Privacy.start(this)
+    }
+
+    override fun onStop() {
+        if (!isChangingConfigurations) Privacy.stop()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.statusBarColor = android.graphics.Color.rgb(8, 13, 35)
         window.navigationBarColor = android.graphics.Color.rgb(8, 13, 35)
+        Prefs.load(applicationContext)
         setContent {
             MaterialTheme {
                 Surface(Modifier.fillMaxSize(), color = Midnight) {
                     NuvoraApp(accountViewModel)
+                    LockGate()
                 }
             }
         }
@@ -222,6 +236,8 @@ class MainActivity : ComponentActivity() {
 }
 
 data class AppState(
+    val previews: Map<String, String> = emptyMap(),
+    val unread: Map<String, Int> = emptyMap(),
     val loading: Boolean = true,
     val busy: Boolean = false,
     val session: StoredSession? = null,
@@ -797,6 +813,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                         mutableState.value = mutableState.value.copy(connection = "Connected")
                     }
                     activeConversation?.let { repo.markConversationRead(it) }
+                    mutableState.value = mutableState.value.copy(previews = repo.previews(), unread = repo.unreadCounts())
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -1171,15 +1188,15 @@ private fun LoginScreen(
     var password by remember { mutableStateOf("") }
     var upgrading by remember { mutableStateOf(false) }
     AuthLayout(
-        eyebrow = "WELCOME BACK",
-        title = "Your people,\none tap away.",
+        eyebrow = "",
+        title = "Welcome Back",
         subtitle = "Sign in to continue.",
         state = state,
     ) {
-        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", keyboardType = KeyboardType.Phone)
+        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", leading = "📱", keyboardType = KeyboardType.Phone)
         Text(countryForPhone(phoneNumber), color = SecondaryText, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
-        NuvoraField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
+        NuvoraField(email, { email = it }, "Email", leading = "✉", keyboardType = KeyboardType.Email)
         Spacer(Modifier.height(12.dp))
         if (upgrading) {
             NuvoraField(username, { username = it }, "Existing username")
@@ -1227,25 +1244,29 @@ private fun RegisterScreen(
     var phoneNumber by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
     var accepted by remember { mutableStateOf(false) }
     var policy by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
     AuthLayout(
         eyebrow = "JOIN NUVORA",
-        title = "Create your\naccount.",
-        subtitle = "Create a secure account with your phone number and email.",
+        title = "Create Account",
+        subtitle = "Join NUVORA and start chatting",
         state = state,
     ) {
-        NuvoraField(username, { username = it }, "Username")
+        NuvoraField(username, { username = it }, "Username", leading = "@")
         Spacer(Modifier.height(10.dp))
-        NuvoraField(nickname, { nickname = it }, "Display name")
+        NuvoraField(nickname, { nickname = it }, "Display name", leading = "👤")
         Spacer(Modifier.height(10.dp))
-        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", keyboardType = KeyboardType.Phone)
+        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", leading = "📱", keyboardType = KeyboardType.Phone)
         Text(countryForPhone(phoneNumber), color = SecondaryText, fontSize = 11.sp)
         Spacer(Modifier.height(10.dp))
-        NuvoraField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
+        NuvoraField(email, { email = it }, "Email", leading = "✉", keyboardType = KeyboardType.Email)
         Spacer(Modifier.height(10.dp))
         NuvoraField(password, { password = it }, "Password", password = true)
+        Spacer(Modifier.height(10.dp))
+        NuvoraField(confirm, { confirm = it }, "Confirm password", password = true)
+        if (confirm.isNotEmpty() && confirm != password) Text("Passwords don't match", color = ErrorRed, fontSize = 12.sp)
         Spacer(Modifier.height(14.dp))
         Text(
             "Use at least 6 characters and include at least one special character.",
@@ -1265,7 +1286,7 @@ private fun RegisterScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
-        PrimaryButton("Create account", state.busy || !accepted) {
+        PrimaryButton("Create account", state.busy || !accepted || confirm != password) {
             onRegister(username, nickname, phoneNumber, email, password, accepted)
         }
         TextButton(
@@ -1368,15 +1389,18 @@ private fun AuthLayout(
             verticalArrangement = Arrangement.Top,
         ) {
             if (onBack != null) TextButton(onClick = onBack) { Text("‹  Back", color = SecondaryText) }
-            BrandMark()
-            Spacer(Modifier.height(24.dp))
-            Text(eyebrow, color = ElectricBlue, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(title, color = IceWhite, fontSize = 32.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(8.dp))
-            Text(subtitle, color = SecondaryText, fontSize = 14.sp)
-            Spacer(Modifier.height(22.dp))
-            GlassCard { content() }
+            val context = LocalContext.current
+            val logo = remember { context.assets.open("app-icon-192.png").use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(20.dp))
+                Image(logo, contentDescription = "NUVORA", modifier = Modifier.size(92.dp).clip(CircleShape))
+                Spacer(Modifier.height(16.dp))
+                Text(title, color = IceWhite, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text(subtitle, color = SecondaryText, fontSize = 14.sp, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Spacer(Modifier.height(22.dp))
+            }
+            content()
             Feedback(state)
             Spacer(Modifier.height(24.dp))
         }
@@ -1427,7 +1451,7 @@ private fun HomeHub(
             if (tab == "Chats") {
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text("⌕  Search Chats", color = SecondaryText) },
+                    placeholder = { Text("⌕  Search chats and people", color = SecondaryText) },
                     shape = RoundedCornerShape(28.dp), colors = fieldColors(),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 )
@@ -1449,7 +1473,11 @@ private fun HomeHub(
             }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
-                    "Chats" -> ChatsPage(state, query, onOpenChat, onContacts = { tab = "Contacts" })
+                    "Chats" -> if (query.isNotBlank()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        state.conversations.filter { it.nickname.contains(query.trim(), true) || state.previews[it.id]?.contains(query.trim(), true) == true }
+                            .forEach { chat -> ChatRow(chat, state.previews[chat.id], state.unread[chat.id] ?: 0) { onOpenChat(chat.id, chat.nickname) } }
+                        PeopleResults(state.session?.token.orEmpty(), query, onOpenChat)
+                    } else ChatsPage(state, query, onOpenChat, onContacts = { tab = "Contacts" })
                     "Contacts" -> ContactsPage(
                         state = state,
                         onSearch = viewModel::loadContact,
@@ -1472,14 +1500,16 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, onSelect = { if (it == "Profile") onProfile() else tab = it })
+            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { if (it == "Profile") onProfile() else tab = it })
         }
     }
 }
 
 @Composable
 private fun ChatsPage(state: AppState, query: String, onOpenChat: (String, String) -> Unit, onContacts: () -> Unit) {
+    val context = LocalContext.current
     val chats = state.conversations.filter { it.nickname.contains(query.trim(), ignoreCase = true) }
+        .sortedByDescending { it.id in Prefs.pinned }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             if (state.conversations.isEmpty()) {
@@ -1492,7 +1522,7 @@ private fun ChatsPage(state: AppState, query: String, onOpenChat: (String, Strin
                 )
             } else {
                 LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 80.dp)) {
-                    items(chats, key = { it.id }) { chat -> ChatRow(chat) { onOpenChat(chat.id, chat.nickname) } }
+                    items(chats, key = { it.id }) { chat -> ChatRow(chat, state.previews[chat.id], state.unread[chat.id] ?: 0) { onOpenChat(chat.id, chat.nickname) } }
                 }
             }
             Feedback(state)
@@ -1513,21 +1543,28 @@ private fun chatTime(timestamp: String?): String = runCatching {
     java.text.SimpleDateFormat(pattern, java.util.Locale.getDefault()).format(date)
 }.getOrDefault("")
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(chat: Conversation, onClick: () -> Unit) {
+private fun ChatRow(chat: Conversation, preview: String?, unread: Int, onClick: () -> Unit) {
+    val context = LocalContext.current
     Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { Prefs.togglePin(context, chat.id) }).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PhotoAvatar(chat.nickname, chat.photoUrl, 58.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                Text((if (chat.id in Prefs.pinned) "📌 " else "") + chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
                 Text(chatTime(chat.lastMessageAt), color = SecondaryText, fontSize = 12.sp)
             }
             Spacer(Modifier.height(4.dp))
-            Text(if (chat.online == true) "online" else "🔒 Encrypted conversation", color = if (chat.online == true) ElectricBlue else SecondaryText, fontSize = 14.sp)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(preview?.let(::fileLabel) ?: "🔒 Encrypted conversation", color = SecondaryText, fontSize = 14.sp, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (unread > 0) Text("$unread", color = Color.White, fontSize = 12.sp,
+                    modifier = Modifier.background(ElectricViolet, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+            }
         }
     }
 }
@@ -1543,10 +1580,9 @@ private fun ContactsPage(
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Text("Contacts", color = IceWhite, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
-        NuvoraField(query, { query = it }, "Search by username", leading = "⌕")
+        NuvoraField(query, { query = it }, "Search by name or username", leading = "⌕")
+        PeopleResults(state.session?.token.orEmpty(), query) { id, name -> onOpen(UserProfile(id = id, username = "", nickname = name)) }
         Spacer(Modifier.height(10.dp))
-        PrimaryButton("Find user", state.busy) { onSearch(query) }
-        Spacer(Modifier.height(8.dp))
         SecondaryButton("Match device contacts", state.busy, onImport)
         Text(
             "With your permission, up to 250 contact numbers are sent securely to find NUVORA users. Local numbers use your account's country code when available; numbers are not saved to NUVORA.",
@@ -1881,6 +1917,7 @@ private fun CreateGroupScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationScreen(
     state: AppState,
@@ -1890,13 +1927,17 @@ private fun ConversationScreen(
     onRefresh: () -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
+    var replyTo by remember(state.contact?.id) { mutableStateOf<String?>(null) }
     val contact = state.contact
     PageBackground {
         Column(
-            Modifier.fillMaxSize()
+            Modifier.fillMaxSize().background(Prefs.wallpaper())
                 .padding(WindowInsets.navigationBars.asPaddingValues())
                 .padding(WindowInsets.ime.asPaddingValues()),
         ) {
+            replyTo?.let {
+                Text("↩ $it   ✕", color = ElectricBlue, fontSize = 12.sp, modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 18.dp, vertical = 4.dp))
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1950,11 +1991,11 @@ private fun ConversationScreen(
                 }
             }
             if (state.messages.isEmpty()) {
-                EmptyState(
+                Box(Modifier.weight(1f)) { EmptyState(
                     icon = "✦",
                     title = "Say hello",
                     subtitle = "Messages are encrypted on this device. The server only holds an unread encrypted envelope temporarily.",
-                )
+                ) }
             } else {
                 LazyColumn(
                     Modifier.weight(1f).fillMaxWidth(),
@@ -1963,7 +2004,10 @@ private fun ConversationScreen(
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     items(state.messages, key = { it.id }) { message ->
-                        MessageBubble(message)
+                        if (message.text.startsWith(FILE_PREFIX)) FileBubble(state.session?.token.orEmpty(), message.text, message.outgoing)
+                        else Box(Modifier.combinedClickable(onClick = {}, onLongClick = { replyTo = message.text.substringAfterLast("\n").take(60) })) {
+                            MessageBubble(message)
+                        }
                     }
                 }
             }
@@ -1974,6 +2018,7 @@ private fun ConversationScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                AttachButton(state.session?.token.orEmpty(), contact?.id.orEmpty(), contact != null && state.contactKeyVerified, onSend)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { if (it.length <= 2000) text = it },
@@ -1988,7 +2033,8 @@ private fun ConversationScreen(
                     onClick = {
                         val outgoing = text
                         if (outgoing.isNotBlank()) {
-                            onSend(outgoing)
+                            onSend(replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
+                            replyTo = null
                             text = ""
                         }
                     },
@@ -1996,6 +2042,7 @@ private fun ConversationScreen(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
                     modifier = Modifier.size(48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 ) { Text("➤", color = IceWhite) }
             }
             Feedback(state)
@@ -2148,6 +2195,7 @@ private fun GroupConversationScreen(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
                     modifier = Modifier.size(48.dp),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                 ) { Text("➤", color = IceWhite) }
             }
             Feedback(state)
@@ -2162,9 +2210,9 @@ private fun MessageBubble(message: LocalMessage) {
         horizontalArrangement = if (message.outgoing) Arrangement.End else Arrangement.Start,
     ) {
         Column(
-            Modifier.fillMaxWidth(0.84f)
+            Modifier.widthIn(max = 300.dp)
                 .background(
-                    brush = if (message.outgoing) Brush.linearGradient(listOf(ElectricBlue, ElectricViolet))
+                    brush = if (message.outgoing) Brush.linearGradient(listOf(ElectricViolet, ElectricViolet))
                     else Brush.linearGradient(listOf(PanelLight, Panel)),
                     shape = RoundedCornerShape(
                         topStart = 17.dp,
@@ -2298,29 +2346,33 @@ private fun SettingsPage(
     onProfile: () -> Unit,
     onNotifications: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Text("Settings", color = IceWhite, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            PhotoAvatar(state.profile?.nickname ?: "?", state.profile?.photoUrl, 96.dp)
+            Spacer(Modifier.height(8.dp))
+            Text(state.profile?.nickname ?: "", color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text(listOfNotNull(state.profile?.phoneNumber, state.profile?.username?.let { "@$it" }).joinToString(" • "), color = SecondaryText, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(14.dp))
+        GlassCard {
+            SettingsItem("👤", ElectricBlue, "Account", "Photo and profile", onProfile)
+            SettingsItem("🔔", ErrorRed, "Notifications", "Messages and alerts", onNotifications)
+        }
         Spacer(Modifier.height(12.dp))
         GlassCard {
             Text("Privacy & security", color = IceWhite, fontWeight = FontWeight.SemiBold)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show online and last seen", color = SecondaryText, modifier = Modifier.weight(1f), fontSize = 12.sp)
+                Text("Show online and last seen", color = IceWhite, modifier = Modifier.weight(1f))
                 Switch(checked = state.privacyVisible, onCheckedChange = onPrivacy)
             }
-            Text(
-                if (state.encryptionReady) "Device encryption key is registered"
-                else "Waiting to register this device's encryption key",
-                color = if (state.encryptionReady) OnlineGreen else SecondaryText,
-                fontSize = 11.sp,
-            )
+            PrivacySwitches()
         }
         Spacer(Modifier.height(12.dp))
-        SettingRow("Account", "Profile and username", "◉", onProfile)
-        SettingRow("Notifications", "New message alerts", "♧", onNotifications)
-        Text("Message text stays in this app's encrypted local cache. Only temporary encrypted envelopes are relayed through the server.", color = SecondaryText, fontSize = 11.sp, lineHeight = 16.sp)
-        Spacer(Modifier.weight(1f))
+        GlassCard { Prefs.WallpaperPicker() }
+        Spacer(Modifier.height(12.dp))
         SecondaryButton("Sign out", false, onLogout)
         Feedback(state)
+        Spacer(Modifier.height(16.dp))
     }
 }
 
@@ -2363,7 +2415,7 @@ private fun UnsupportedPage(title: String, subtitle: String, icon: String) {
 }
 
 @Composable
-private fun BottomNavigation(selected: String, onSelect: (String) -> Unit) {
+private fun BottomNavigation(selected: String, name: String, photo: String?, onSelect: (String) -> Unit) {
     val options = listOf("Chats" to "💬", "Contacts" to "👤", "Settings" to "⚙", "Profile" to "★")
     Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp).background(Panel, RoundedCornerShape(36.dp)).padding(5.dp)) {
         options.forEach { (label, icon) ->
@@ -2374,7 +2426,8 @@ private fun BottomNavigation(selected: String, onSelect: (String) -> Unit) {
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
+                if (label == "Profile") PhotoAvatar(name, photo, 26.dp)
+                else Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
                 Text(label, color = if (active) ElectricBlue else IceWhite, fontSize = 12.sp)
             }
         }
@@ -2570,15 +2623,17 @@ private fun NuvoraField(
     modifier: Modifier = Modifier,
     singleLine: Boolean = true,
 ) {
+    var reveal by remember { mutableStateOf(false) }
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text(label) },
         leadingIcon = leading?.let { { Text(it, color = SecondaryText) } },
+        trailingIcon = if (password) { { TextButton(onClick = { reveal = !reveal }) { Text(if (reveal) "Hide" else "Show", color = ElectricBlue, fontSize = 12.sp) } } } else null,
         modifier = modifier.fillMaxWidth(),
         singleLine = singleLine,
         maxLines = if (singleLine) 1 else 5,
-        visualTransformation = if (password) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        visualTransformation = if (password && !reveal) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
         shape = RoundedCornerShape(14.dp),
         colors = fieldColors(),
@@ -2600,30 +2655,23 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
 
 @Composable
 private fun PrimaryButton(text: String, busy: Boolean, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        enabled = !busy,
-        modifier = Modifier.fillMaxWidth().height(50.dp),
-        shape = RoundedCornerShape(15.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(19.dp), color = IceWhite, strokeWidth = 2.dp)
-        else Text(text, color = IceWhite, fontWeight = FontWeight.SemiBold)
-    }
+    Box(
+        Modifier.fillMaxWidth().height(52.dp).clip(CircleShape)
+            .background(Brush.horizontalGradient(listOf(ElectricViolet, ElectricBlue)), alpha = if (busy) 0.45f else 1f)
+            .clickable(enabled = !busy, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
 }
 
 @Composable
 private fun SecondaryButton(text: String, busy: Boolean, onClick: () -> Unit) {
-    Button(
+    androidx.compose.material3.OutlinedButton(
         onClick = onClick,
         enabled = !busy,
-        modifier = Modifier.fillMaxWidth().height(46.dp),
-        shape = RoundedCornerShape(14.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = PanelLight),
-    ) {
-        if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = IceWhite, strokeWidth = 2.dp)
-        else Text(text, color = IceWhite, fontWeight = FontWeight.Medium)
-    }
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        shape = CircleShape,
+        border = androidx.compose.foundation.BorderStroke(1.dp, ElectricViolet),
+    ) { Text(text, color = IceWhite, fontWeight = FontWeight.Medium) }
 }
 
 @Composable

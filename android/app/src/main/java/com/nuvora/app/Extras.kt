@@ -1,0 +1,66 @@
+package com.nuvora.app
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** Choices that stay on this phone. */
+object Prefs {
+    private val wallpapers = listOf(Color(0xFF070B24), Color(0xFF000000), Color(0xFF17103A), Color(0xFF06233A))
+    var pinned by mutableStateOf(emptySet<String>())
+        private set
+    var wallpaperIndex by mutableStateOf(0)
+        private set
+    private fun store(context: Context) = context.getSharedPreferences("extras", Context.MODE_PRIVATE)
+    fun load(context: Context) {
+        pinned = store(context).getStringSet("pinned", emptySet()).orEmpty().toSet()
+        wallpaperIndex = store(context).getInt("wallpaper", 0)
+    }
+    fun togglePin(context: Context, id: String) {
+        pinned = if (id in pinned) pinned - id else pinned + id
+        store(context).edit().putStringSet("pinned", pinned).apply()
+    }
+    fun wallpaper() = wallpapers[wallpaperIndex.coerceIn(0, wallpapers.lastIndex)]
+
+    @Composable
+    fun WallpaperPicker() {
+        val context = LocalContext.current
+        Text("Chat wallpaper", color = Color(0xFFEAF0FF))
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            wallpapers.forEachIndexed { index, color ->
+                Box(
+                    Modifier.size(40.dp).clip(CircleShape).background(color)
+                        .border(2.dp, if (index == wallpaperIndex) Color(0xFF2F9BFF) else Color(0xFF33406E), CircleShape)
+                        .clickable { wallpaperIndex = index; store(context).edit().putInt("wallpaper", index).apply() },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsItem(icon: String, tint: Color, title: String, detail: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(38.dp).background(tint, RoundedCornerShape(11.dp)), contentAlignment = Alignment.Center) {
+            Text(icon, color = Color.White, fontSize = 18.sp)
+        }
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(title, color = Color(0xFFEAF0FF), fontSize = 16.sp)
+            Text(detail, color = Color(0xFFA6B5D8), fontSize = 12.sp)
+        }
+    }
+}
