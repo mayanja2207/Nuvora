@@ -194,36 +194,45 @@ async function loadResetRequests() {
   container.replaceChildren();
   try {
     const requests = await adminApi("/api/admin/password-reset-requests");
-    document.querySelector("#reset-request-count").textContent = requests.length;
+    document.querySelector("#reset-request-count").textContent =
+      requests.filter((request) => request.status === "pending").length;
     for (const request of requests) {
       const card = document.createElement("article");
       card.className = "admin-report";
       const title = document.createElement("strong");
       title.textContent = `@${request.username} · ${request.nickname}`;
       const email = document.createElement("p");
-      email.textContent = `Recovery contact: ${request.recovery_email}`;
+      email.textContent = request.email_address && request.phone_number
+        ? `Registered credentials: ${request.email_address} · ${request.phone_number}`
+        : "Legacy account has no phone/email credentials on file; independently verify the request details.";
+      const status = document.createElement("p");
+      status.textContent = `Status: ${request.status}${request.used_at ? ` · Used ${new Date(request.used_at).toLocaleString()}` : ""}${request.status === "approved" && request.token_expires_at ? ` · Expires ${new Date(request.token_expires_at).toLocaleString()}` : ""}`;
       const details = document.createElement("p");
-      details.textContent = request.details || "No details provided.";
+      details.textContent = `Request: ${request.recovery_email || "no email"} · ${request.recovery_phone || "no phone"}${request.details ? ` · ${request.details}` : ""}`;
+      const created = document.createElement("p");
+      created.textContent = `Submitted ${new Date(request.created_at).toLocaleString()}`;
       const actions = document.createElement("div");
       actions.className = "report-actions";
-      const approve = document.createElement("button");
-      approve.type = "button";
-      approve.className = "notify-button";
-      approve.textContent = "Approve & issue code";
-      approve.addEventListener("click", () => approveResetRequest(request.id, card));
-      const deny = document.createElement("button");
-      deny.type = "button";
-      deny.className = "ban-button";
-      deny.textContent = "Deny";
-      deny.addEventListener("click", () => denyResetRequest(request.id));
-      actions.append(approve, deny);
-      card.append(title, email, details, actions);
+      if (request.status === "pending" || request.status === "expired") {
+        const approve = document.createElement("button");
+        approve.type = "button";
+        approve.className = "notify-button";
+        approve.textContent = "Generate 4-digit code";
+        approve.addEventListener("click", () => approveResetRequest(request, card));
+        const deny = document.createElement("button");
+        deny.type = "button";
+        deny.className = "ban-button";
+        deny.textContent = "Deny";
+        deny.addEventListener("click", () => denyResetRequest(request.id));
+        actions.append(approve, deny);
+      }
+      card.append(title, email, status, details, created, actions);
       container.append(card);
     }
     if (!requests.length) {
       const empty = document.createElement("div");
       empty.className = "admin-empty";
-      empty.textContent = "No pending recovery requests.";
+      empty.textContent = "No password recovery requests.";
       container.append(empty);
     }
   } catch (error) {
@@ -231,20 +240,22 @@ async function loadResetRequests() {
   }
 }
 
-async function approveResetRequest(requestId, card) {
-  const confirmed = window.confirm("Have you independently verified this person through a trusted contact channel?");
+async function approveResetRequest(request, card) {
+  const confirmed = window.confirm("Have you verified this person using a trusted contact channel? The 4-digit code can be used to take over the account.");
   if (!confirmed) return;
   try {
-    const result = await adminApi(`/api/admin/password-reset-requests/${encodeURIComponent(requestId)}/approve`, {
+    const result = await adminApi(`/api/admin/password-reset-requests/${encodeURIComponent(request.id)}/approve`, {
       method: "POST",
     });
+    const target = document.createElement("strong");
+    target.textContent = `Code for @${request.username} · ${request.nickname} (${request.recovery_email}, ${request.recovery_phone})`;
     const note = document.createElement("p");
     note.className = "reset-code-note";
-    note.textContent = `${result.instruction} Expires in ${result.expiresInMinutes} minutes.`;
+    note.textContent = `${result.instruction} Expires in ${result.expiresInHours} hours.`;
     const code = document.createElement("input");
     code.readOnly = true;
-    code.value = result.resetToken;
-    code.setAttribute("aria-label", "One-time reset code to share after identity verification");
+    code.value = result.resetCode;
+    code.setAttribute("aria-label", "Four-digit reset code to share after identity verification");
     const copy = document.createElement("button");
     copy.type = "button";
     copy.className = "notify-button";
@@ -258,7 +269,7 @@ async function approveResetRequest(requestId, card) {
         document.execCommand("copy");
       }
     });
-    card.replaceChildren(note, code, copy);
+    card.replaceChildren(target, note, code, copy);
     const count = document.querySelector("#reset-request-count");
     count.textContent = Math.max(0, Number(count.textContent) - 1);
   } catch (error) {

@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -9,6 +9,7 @@ import { hashPassword, verifyPassword } from "./server/passwords.js";
 import { appOnlyApiMiddleware, registerWebRoutes } from "./server/web-routes.js";
 import {
   normalizeEmail,
+  normalizePhoneNumber,
   normalizeUsername,
   validGroupName,
   validMessage,
@@ -18,6 +19,7 @@ import {
   validNickname,
   validPassword,
   validReport,
+  validResetCode,
   validUserId,
 } from "./server/validation.js";
 
@@ -44,6 +46,7 @@ const hashToken = (token) => createHash("sha256").update(token).digest("hex");
 const adminLoginAttempts = new Map();
 const accountLoginAttempts = new Map();
 const resetRequestAttempts = new Map();
+const resetCodeAttempts = new Map();
 const usernameCheckAttempts = new Map();
 const userActionAttempts = new Map();
 const nativeMessageAttempts = new Map();
@@ -109,6 +112,15 @@ function equalSecret(left, right) {
   const a = Buffer.from(left);
   const b = Buffer.from(right);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function hashResetCode(code, email, phone) {
+  if (!process.env.ADMIN_KEY) {
+    throw new Error("ADMIN_KEY must be configured before using password recovery.");
+  }
+  return createHmac("sha256", process.env.ADMIN_KEY)
+    .update(`${email}:${phone}:${code}`)
+    .digest("hex");
 }
 
 function getClientKey(req) {
@@ -303,27 +315,28 @@ app.post("/api/admin/logout", requireAdmin, async (req, res, next) => {
 });
 
 app.post("/api/login", async (req, res, next) => {
-  const username = normalizeUsername(req.body?.username);
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+  const email = normalizeEmail(req.body?.email);
   const password = typeof req.body?.password === "string" ? req.body.password : "";
-  const key = `${getClientKey(req)}:${username || "invalid"}`;
+  const key = `${getClientKey(req)}:${phoneNumber || "invalid"}`;
   if (!allowAttempt(accountLoginAttempts, key, 8, 15 * 60 * 1000)) {
     return res.status(429).json({ error: "Too many sign-in attempts. Please wait 15 minutes." });
   }
-  if (!username || password.length > 128) {
+  if (!phoneNumber || !email || password.length > 128) {
     await verifyPassword(password.slice(0, 128), null);
-    return res.status(401).json({ error: "Username or password is incorrect." });
+    return res.status(401).json({ error: "Phone number, email, or password is incorrect." });
   }
   try {
     const { rows } = await pool.query(
       `SELECT id, username, nickname, banned, password_hash, profile_photo_type,
               encode(profile_photo_data, 'base64') AS profile_photo_base64
-       FROM users WHERE LOWER(username) = $1`,
-      [username],
+       FROM users WHERE phone_number = $1 AND LOWER(email_address) = $2`,
+      [phoneNumber, email],
     );
     const user = rows[0];
     const passwordMatches = await verifyPassword(password, user?.password_hash);
     if (!user || !passwordMatches || user.banned) {
-      return res.status(401).json({ error: "Username or password is incorrect. If this account has no password yet, request account recovery." });
+      return res.status(401).json({ error: "Phone number, email, or password is incorrect." });
     }
     const token = randomBytes(32).toString("base64url");
     await pool.query(
@@ -344,25 +357,35 @@ app.post("/api/login", async (req, res, next) => {
 });
 
 app.post("/api/password-reset-requests", async (req, res, next) => {
-  const username = normalizeUsername(req.body?.username);
   const recoveryEmail = normalizeEmail(req.body?.recoveryEmail);
+  const recoveryPhone = normalizePhoneNumber(req.body?.recoveryPhone);
+  const recoveryUsername = normalizeUsername(req.body?.username);
   const details = typeof req.body?.details === "string" ? req.body.details.trim().slice(0, 1000) : "";
   if (!allowAttempt(resetRequestAttempts, getClientKey(req), 3, 60 * 60 * 1000)) {
     return res.status(429).json({ error: "Too many recovery requests. Try again later." });
   }
-  if (!username || !recoveryEmail) {
-    return res.status(400).json({ error: "Enter a valid username and recovery email address." });
+  if (!recoveryEmail || !recoveryPhone) {
+    return res.status(400).json({ error: "Enter the email address and international phone number used to register." });
   }
   try {
-    const { rows } = await pool.query(
-      "SELECT id FROM users WHERE LOWER(username) = $1 AND banned = FALSE",
-      [username],
+    let { rows } = await pool.query(
+      "SELECT id FROM users WHERE LOWER(email_address) = $1 AND phone_number = $2 AND banned = FALSE",
+      [recoveryEmail, recoveryPhone],
     );
+    if (!rows[0] && recoveryUsername) {
+      rows = (await pool.query(
+        `SELECT id FROM users
+         WHERE LOWER(username) = $1 AND email_address IS NULL
+           AND phone_number IS NULL AND banned = FALSE`,
+        [recoveryUsername],
+      )).rows;
+    }
     if (rows[0]) {
       await pool.query(
-        `INSERT INTO password_reset_requests (id, user_id, recovery_email, details)
-         VALUES ($1, $2, $3, $4)`,
-        [randomUUID(), rows[0].id, recoveryEmail, details || null],
+        `INSERT INTO password_reset_requests
+           (id, user_id, recovery_email, recovery_phone, details)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [randomUUID(), rows[0].id, recoveryEmail, recoveryPhone, details || null],
       );
     }
     res.status(202).json({
@@ -374,28 +397,39 @@ app.post("/api/password-reset-requests", async (req, res, next) => {
 });
 
 app.post("/api/password-reset", async (req, res, next) => {
-  if (!allowAttempt(resetRequestAttempts, `reset:${getClientKey(req)}`, 8, 60 * 60 * 1000)) {
+  if (!allowAttempt(resetCodeAttempts, `reset-ip:${getClientKey(req)}`, 30, 60 * 60 * 1000)) {
     return res.status(429).json({ error: "Too many reset attempts. Try again later." });
   }
-  const username = normalizeUsername(req.body?.username);
-  const resetToken = typeof req.body?.resetToken === "string" ? req.body.resetToken : "";
+  const email = normalizeEmail(req.body?.email);
+  const phone = normalizePhoneNumber(req.body?.phoneNumber);
+  const resetCode = typeof req.body?.resetCode === "string" ? req.body.resetCode : "";
   const password = validPassword(req.body?.password);
-  if (!username || resetToken.length < 32 || resetToken.length > 128 || !password) {
-    return res.status(400).json({ error: "Enter the username, approved reset code, and a valid new password." });
+  if (!email || !phone || !validResetCode(resetCode) || !password) {
+    return res.status(400).json({ error: "Enter the registered email, phone, four-digit reset code, and a valid new password." });
+  }
+  if (!allowAttempt(resetCodeAttempts, `reset-account:${email}:${phone}`, 6, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: "Too many reset attempts for this account. Try again later." });
+  }
+  if (!process.env.ADMIN_KEY) {
+    return res.status(503).json({ error: "Password recovery is temporarily unavailable. Contact support." });
   }
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     const { rows } = await client.query(
       `SELECT r.id AS request_id, u.id AS user_id, u.nickname,
+              u.username,
               u.profile_photo_type,
               encode(u.profile_photo_data, 'base64') AS profile_photo_base64
        FROM password_reset_requests r
        JOIN users u ON u.id = r.user_id
-       WHERE LOWER(u.username) = $1 AND r.reset_token_hash = $2
+       WHERE LOWER(r.recovery_email) = $1 AND r.recovery_phone = $2
+         AND ((LOWER(u.email_address) = $1 AND u.phone_number = $2)
+              OR (u.email_address IS NULL AND u.phone_number IS NULL))
+         AND r.reset_token_hash = $3
          AND r.status = 'approved' AND r.token_expires_at > NOW() AND u.banned = FALSE
        FOR UPDATE OF r, u`,
-      [username, hashToken(resetToken)],
+      [email, phone, hashResetCode(resetCode, email, phone)],
     );
     if (!rows[0]) {
       await client.query("ROLLBACK");
@@ -403,24 +437,105 @@ app.post("/api/password-reset", async (req, res, next) => {
     }
     const token = randomBytes(32).toString("base64url");
     const passwordHash = await hashPassword(password);
+    try {
+      await client.query(
+        `UPDATE users
+         SET password_hash = $2, token_hash = $3,
+             email_address = COALESCE(email_address, $4),
+             phone_number = COALESCE(phone_number, $5)
+         WHERE id = $1`,
+        [rows[0].user_id, passwordHash, hashToken(token), email, phone],
+      );
+    } catch (error) {
+      if (error.code === "23505" && (error.constraint?.includes("email") || error.constraint?.includes("phone"))) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "Those recovery credentials are already linked to another account. Contact support." });
+      }
+      throw error;
+    }
     await client.query(
-      "UPDATE users SET password_hash = $2, token_hash = $3 WHERE id = $1",
-      [rows[0].user_id, passwordHash, hashToken(token)],
+      `UPDATE password_reset_requests
+       SET status = 'used', used_at = NOW(), reset_token_hash = NULL, reviewed_at = NOW()
+       WHERE id = $1`,
+      [rows[0].request_id],
     );
     await client.query(
       `UPDATE password_reset_requests
-       SET status = 'used', reset_token_hash = NULL, token_expires_at = NULL, reviewed_at = NOW()
-       WHERE id = $1`,
-      [rows[0].request_id],
+       SET status = 'denied', reset_token_hash = NULL,
+           token_expires_at = NULL, reviewed_at = NOW()
+       WHERE user_id = $1 AND id <> $2 AND status = 'approved'`,
+      [rows[0].user_id, rows[0].request_id],
     );
     await client.query("COMMIT");
     res.json({
       id: rows[0].user_id,
-      username,
+      username: rows[0].username,
       nickname: rows[0].nickname,
       photo_url: mediaDataUrl(rows[0].profile_photo_type, rows[0].profile_photo_base64),
       token,
     });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    next(error);
+  } finally {
+    client.release();
+  }
+});
+
+app.post("/api/account/upgrade", async (req, res, next) => {
+  const username = normalizeUsername(req.body?.username);
+  const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+  const email = normalizeEmail(req.body?.email);
+  const password = typeof req.body?.password === "string" ? req.body.password : "";
+  const attemptKey = `upgrade:${getClientKey(req)}:${username || "invalid"}`;
+  if (!allowAttempt(userActionAttempts, attemptKey, 8, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: "Too many account-upgrade attempts. Try again later." });
+  }
+  if (!username || !phoneNumber || !email || password.length > 128) {
+    await verifyPassword(password.slice(0, 128), null);
+    return res.status(400).json({ error: "Enter your existing username and password, plus a valid email and international phone number." });
+  }
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `SELECT id, nickname, banned, password_hash, phone_number, email_address
+       FROM users WHERE LOWER(username) = $1 FOR UPDATE`,
+      [username],
+    );
+    const user = rows[0];
+    const passwordMatches = await verifyPassword(password, user?.password_hash);
+    if (!user || !passwordMatches || user.banned) {
+      await client.query("ROLLBACK");
+      return res.status(401).json({ error: "Username or password is incorrect." });
+    }
+    if (user.phone_number || user.email_address) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "This account already has phone and email credentials. Sign in with them instead." });
+    }
+    const token = randomBytes(32).toString("base64url");
+    try {
+      await client.query(
+        `UPDATE users
+         SET phone_number = $2, email_address = $3, token_hash = $4,
+             last_seen_at = NOW() - INTERVAL '2 minutes'
+         WHERE id = $1`,
+        [user.id, phoneNumber, email, hashToken(token)],
+      );
+    } catch (error) {
+      if (error.code === "23505" && error.constraint?.includes("phone")) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "That phone number is already registered." });
+      }
+      if (error.code === "23505" && error.constraint?.includes("email")) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({ error: "That email address is already registered." });
+      }
+      throw error;
+    }
+    await client.query("COMMIT");
+    userActionAttempts.delete(attemptKey);
+    res.json({ id: user.id, username, nickname: user.nickname, token });
   } catch (error) {
     await client.query("ROLLBACK");
     next(error);
@@ -436,6 +551,8 @@ app.post("/api/users", async (req, res, next) => {
     }
     const nickname = validNickname(req.body?.nickname);
     const username = normalizeUsername(req.body?.username);
+    const phoneNumber = normalizePhoneNumber(req.body?.phoneNumber);
+    const email = normalizeEmail(req.body?.email);
     const password = validPassword(req.body?.password);
     const termsAccepted = req.body?.termsAccepted === true;
     const privacyAccepted = req.body?.privacyAccepted === true;
@@ -448,9 +565,14 @@ app.post("/api/users", async (req, res, next) => {
         error: "Username must start with at least 4 letters, contain at least one number, and be 5–32 characters.",
       });
     }
+    if (!phoneNumber || !email) {
+      return res.status(400).json({
+        error: "Enter a valid email address and international phone number with country code (for example +256...).",
+      });
+    }
     if (!password) {
       return res.status(400).json({
-        error: "Password must be 12–128 characters and include at least one letter and one number.",
+        error: "Password must be at least 6 characters and include at least one special character.",
       });
     }
     if (!termsAccepted || !privacyAccepted || !guidelinesAccepted) {
@@ -463,14 +585,20 @@ app.post("/api/users", async (req, res, next) => {
     try {
       await pool.query(
         `INSERT INTO users
-         (id, username, nickname, token_hash, password_hash,
+         (id, username, nickname, phone_number, email_address, token_hash, password_hash,
           terms_accepted_at, privacy_accepted_at, guidelines_accepted_at)
-         VALUES ($1, $2, $3, $4, $5, NOW(), NOW(), NOW())`,
-        [id, username, nickname, hashToken(token), passwordHash],
+         VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW(), NOW())`,
+        [id, username, nickname, phoneNumber, email, hashToken(token), passwordHash],
       );
     } catch (error) {
       if (error.code === "23505" && error.constraint?.includes("username")) {
         return res.status(409).json({ error: "That username is already taken." });
+      }
+      if (error.code === "23505" && error.constraint?.includes("phone")) {
+        return res.status(409).json({ error: "That phone number is already registered." });
+      }
+      if (error.code === "23505" && error.constraint?.includes("email")) {
+        return res.status(409).json({ error: "That email address is already registered." });
       }
       throw error;
     }
@@ -495,7 +623,7 @@ app.post("/api/logout", requireUser, async (req, res, next) => {
 app.get("/api/me", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT id, username, nickname, profile_photo_type, show_last_seen,
+      `SELECT id, username, nickname, phone_number, profile_photo_type, show_last_seen,
               last_seen_at > NOW() - INTERVAL '90 seconds' AS online,
               CASE WHEN show_last_seen THEN last_seen_at ELSE NULL END AS last_seen_at,
               encode(profile_photo_data, 'base64') AS profile_photo_base64
@@ -507,6 +635,7 @@ app.get("/api/me", requireUser, async (req, res, next) => {
       id: profile.id,
       username: profile.username,
       nickname: profile.nickname,
+      phone_number: profile.phone_number,
       photo_url: mediaDataUrl(profile.profile_photo_type, profile.profile_photo_base64),
       online: profile.show_last_seen ? profile.online : null,
       last_seen_at: profile.last_seen_at,
@@ -560,6 +689,38 @@ app.patch("/api/native/settings", requireUser, async (req, res, next) => {
     );
     if (!rows[0]) return res.status(404).json({ error: "Account was not found." });
     res.json({ show_last_seen: rows[0].show_last_seen });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/contacts/lookup", requireUser, async (req, res, next) => {
+  const phoneNumbers = req.body?.phoneNumbers;
+  if (!Array.isArray(phoneNumbers) || phoneNumbers.length > 250) {
+    return res.status(400).json({ error: "Provide up to 250 international phone numbers." });
+  }
+  const normalized = phoneNumbers.map(normalizePhoneNumber);
+  if (normalized.some((number) => !number)) {
+    return res.status(400).json({ error: "Contact numbers must include a valid international country code." });
+  }
+  if (!allowAttempt(userActionAttempts, `contact-lookup:${req.user.id}`, 20, 60 * 60 * 1000)) {
+    return res.status(429).json({ error: "Contact matching is temporarily rate limited. Try again later." });
+  }
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, username, nickname,
+              native_public_key IS NOT NULL AS native_key_registered
+       FROM users
+       WHERE phone_number = ANY($1::varchar[]) AND id <> $2 AND banned = FALSE
+       LIMIT 250`,
+      [Array.from(new Set(normalized)), req.user.id],
+    );
+    res.json(rows.map((user) => ({
+      id: user.id,
+      username: user.username,
+      nickname: user.nickname,
+      native_key_registered: user.native_key_registered,
+    })));
   } catch (error) {
     next(error);
   }
@@ -1718,13 +1879,15 @@ app.get("/api/admin/reports", requireAdmin, async (_req, res, next) => {
 app.get("/api/admin/password-reset-requests", requireAdmin, async (_req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT r.id, r.recovery_email, r.details, r.status, r.created_at,
-              u.username, u.nickname
+      `SELECT r.id, r.recovery_email, r.recovery_phone, r.details,
+              CASE WHEN r.status = 'approved'
+                        AND (r.token_expires_at IS NULL OR r.token_expires_at <= NOW())
+                   THEN 'expired' ELSE r.status END AS status,
+              r.created_at, r.reviewed_at, r.used_at, r.token_expires_at,
+              u.username, u.nickname, u.email_address, u.phone_number
        FROM password_reset_requests r
        JOIN users u ON u.id = r.user_id
-       WHERE r.status = 'pending'
-          OR (r.status = 'approved' AND r.token_expires_at <= NOW())
-       ORDER BY r.created_at ASC
+       ORDER BY CASE WHEN r.status = 'pending' THEN 0 ELSE 1 END, r.created_at DESC
        LIMIT 200`,
     );
     res.json(rows);
@@ -1735,24 +1898,54 @@ app.get("/api/admin/password-reset-requests", requireAdmin, async (_req, res, ne
 
 app.post("/api/admin/password-reset-requests/:id/approve", requireAdmin, async (req, res, next) => {
   if (!validUserId(req.params.id)) return res.status(400).json({ error: "Invalid recovery request." });
-  const resetToken = randomBytes(32).toString("base64url");
+  if (!process.env.ADMIN_KEY) {
+    return res.status(503).json({ error: "Set ADMIN_KEY before issuing password recovery codes." });
+  }
+  const resetCode = String(randomInt(0, 10000)).padStart(4, "0");
+  const client = await pool.connect();
   try {
-    const { rows } = await pool.query(
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `SELECT r.id, r.status, r.token_expires_at,
+              r.recovery_email, r.recovery_phone
+       FROM password_reset_requests r
+       JOIN users u ON u.id = r.user_id
+       WHERE r.id = $1
+       FOR UPDATE OF r, u`,
+      [req.params.id],
+    );
+    const request = rows[0];
+    if (!request || !["pending", "approved"].includes(request.status) ||
+        (request.status === "approved" && new Date(request.token_expires_at) > new Date())) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ error: "Pending or expired recovery request not found." });
+    }
+    if (!request.recovery_email || !request.recovery_phone) {
+      await client.query("ROLLBACK");
+      return res.status(409).json({ error: "This recovery request is missing contact details." });
+    }
+    await client.query(
       `UPDATE password_reset_requests
        SET status = 'approved', reset_token_hash = $2,
-           token_expires_at = NOW() + INTERVAL '30 minutes', reviewed_at = NOW()
-       WHERE id = $1 AND (status = 'pending' OR (status = 'approved' AND token_expires_at <= NOW()))
-       RETURNING id`,
-      [req.params.id, hashToken(resetToken)],
+           token_expires_at = NOW() + INTERVAL '24 hours',
+           reviewed_at = NOW(), used_at = NULL
+       WHERE id = $1`,
+      [
+        req.params.id,
+        hashResetCode(resetCode, request.recovery_email.toLowerCase(), request.recovery_phone),
+      ],
     );
-    if (!rows[0]) return res.status(404).json({ error: "Pending recovery request not found." });
+    await client.query("COMMIT");
     res.json({
-      resetToken,
-      expiresInMinutes: 30,
-      instruction: "Verify the requester independently and share this one-time code through a trusted channel.",
+      resetCode,
+      expiresInHours: 24,
+      instruction: "Verify the requester independently, then share this one-time code through a trusted channel.",
     });
   } catch (error) {
+    await client.query("ROLLBACK");
     next(error);
+  } finally {
+    client.release();
   }
 });
 

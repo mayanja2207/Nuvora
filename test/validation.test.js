@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import {
   normalizeUsername,
   normalizeEmail,
+  normalizePhoneNumber,
   validGroupName,
   validPassword,
+  validResetCode,
   validMessage,
   validNativeEnvelope,
   validNativeGroupEnvelopes,
@@ -54,17 +56,31 @@ test("reports require a useful description and enforce a size limit", () => {
   assert.equal(validReport("x".repeat(2001)), null);
 });
 
-test("passwords require 12–128 characters and letters plus numbers", () => {
+test("passwords require 6–128 characters and at least one special character", () => {
   assert.equal(validPassword("secure-chat-pass7"), "secure-chat-pass7");
+  assert.equal(validPassword("abcde!"), "abcde!");
   assert.equal(validPassword("short7"), null);
-  assert.equal(validPassword("letters-only-password"), null);
-  assert.equal(validPassword("123456789012"), null);
+  assert.equal(validPassword("lettersOnlyPassword"), null);
   assert.equal(validPassword("a".repeat(129)), null);
 });
 
 test("recovery email validation normalizes valid email addresses", () => {
   assert.equal(normalizeEmail("  Nuvora@Example.com "), "nuvora@example.com");
   assert.equal(normalizeEmail("invalid"), null);
+});
+
+test("phone numbers normalize to international E.164 form", () => {
+  assert.equal(normalizePhoneNumber("+256 (700) 123-456"), "+256700123456");
+  assert.equal(normalizePhoneNumber("0700123456"), null);
+  assert.equal(normalizePhoneNumber("+01234567"), null);
+  assert.equal(normalizePhoneNumber("+1234567"), null);
+});
+
+test("recovery codes must contain exactly four digits", () => {
+  assert.equal(validResetCode("0042"), true);
+  assert.equal(validResetCode("42"), false);
+  assert.equal(validResetCode("12345"), false);
+  assert.equal(validResetCode("1a23"), false);
 });
 
 test("native encrypted envelope validation rejects plaintext and malformed fields", () => {

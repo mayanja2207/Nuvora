@@ -3,6 +3,8 @@ CREATE TABLE IF NOT EXISTS users (
   username VARCHAR(32) UNIQUE,
   nickname VARCHAR(32) NOT NULL,
   token_hash CHAR(64) NOT NULL UNIQUE,
+  phone_number VARCHAR(16),
+  email_address VARCHAR(254),
   banned BOOLEAN NOT NULL DEFAULT FALSE,
   terms_accepted_at TIMESTAMPTZ,
   privacy_accepted_at TIMESTAMPTZ,
@@ -16,6 +18,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_accepted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS guidelines_accepted_at TIMESTAMPTZ;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone_number VARCHAR(16);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_address VARCHAR(254);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo_type VARCHAR(40);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS profile_photo_data BYTEA;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS show_last_seen BOOLEAN NOT NULL DEFAULT TRUE;
@@ -23,6 +27,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS native_public_key TEXT;
 UPDATE users SET username = 'member' || LEFT(REPLACE(id::text, '-', ''), 25) || '7'
   WHERE username IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_unique_idx ON users (LOWER(username));
+CREATE UNIQUE INDEX IF NOT EXISTS users_phone_number_unique_idx
+  ON users (phone_number) WHERE phone_number IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS users_email_address_unique_idx
+  ON users (LOWER(email_address)) WHERE email_address IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS chat_groups (
   id UUID PRIMARY KEY,
@@ -120,8 +128,13 @@ CREATE TABLE IF NOT EXISTS password_reset_requests (
   reset_token_hash CHAR(64),
   token_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  reviewed_at TIMESTAMPTZ
+  reviewed_at TIMESTAMPTZ,
+  recovery_phone VARCHAR(16),
+  used_at TIMESTAMPTZ
 );
+
+ALTER TABLE password_reset_requests ADD COLUMN IF NOT EXISTS recovery_phone VARCHAR(16);
+ALTER TABLE password_reset_requests ADD COLUMN IF NOT EXISTS used_at TIMESTAMPTZ;
 
 CREATE TABLE IF NOT EXISTS reports (
   id UUID PRIMARY KEY,

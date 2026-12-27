@@ -25,8 +25,8 @@ export function normalizeUsername(value) {
 }
 
 export function validPassword(value) {
-  if (typeof value !== "string" || value.length < 12 || value.length > 128) return null;
-  if (!/[a-z]/i.test(value) || !/\d/.test(value)) return null;
+  if (typeof value !== "string" || value.length < 6 || value.length > 128) return null;
+  if (!/[^A-Za-z0-9]/.test(value)) return null;
   return value;
 }
 
@@ -35,6 +35,17 @@ export function normalizeEmail(value) {
   const email = value.trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
   return email;
+}
+
+export function normalizePhoneNumber(value) {
+  if (typeof value !== "string") return null;
+  const phone = value.trim().replace(/[()\s.-]/g, "");
+  if (!/^\+[1-9]\d{7,14}$/.test(phone)) return null;
+  return phone;
+}
+
+export function validResetCode(value) {
+  return typeof value === "string" && /^\d{4}$/.test(value);
 }
 
 export function validMessage(value) {

@@ -1,10 +1,13 @@
 package com.nuvora.app
 
 import android.content.Context
+import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.util.Base64
+import org.json.JSONObject
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -38,6 +41,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -107,6 +111,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import android.content.pm.PackageManager
 import retrofit2.HttpException
 
 private val Midnight = Color(0xFF080D23)
@@ -118,6 +123,84 @@ private val Panel = Color(0xFF111A35)
 private val PanelLight = Color(0xFF19264C)
 private val OnlineGreen = Color(0xFF42D6A4)
 private val ErrorRed = Color(0xFFFF858C)
+private val CallingCodes = listOf(
+    "+1" to "North America",
+    "+20" to "Egypt",
+    "+27" to "South Africa",
+    "+30" to "Greece",
+    "+31" to "Netherlands",
+    "+32" to "Belgium",
+    "+33" to "France",
+    "+34" to "Spain",
+    "+36" to "Hungary",
+    "+39" to "Italy",
+    "+40" to "Romania",
+    "+41" to "Switzerland",
+    "+43" to "Austria",
+    "+44" to "United Kingdom",
+    "+45" to "Denmark",
+    "+46" to "Sweden",
+    "+47" to "Norway",
+    "+48" to "Poland",
+    "+49" to "Germany",
+    "+51" to "Peru",
+    "+52" to "Mexico",
+    "+54" to "Argentina",
+    "+55" to "Brazil",
+    "+56" to "Chile",
+    "+57" to "Colombia",
+    "+60" to "Malaysia",
+    "+61" to "Australia",
+    "+62" to "Indonesia",
+    "+63" to "Philippines",
+    "+64" to "New Zealand",
+    "+65" to "Singapore",
+    "+66" to "Thailand",
+    "+7" to "Russia / Kazakhstan",
+    "+81" to "Japan",
+    "+82" to "South Korea",
+    "+84" to "Vietnam",
+    "+86" to "China",
+    "+90" to "Turkey",
+    "+91" to "India",
+    "+92" to "Pakistan",
+    "+93" to "Afghanistan",
+    "+94" to "Sri Lanka",
+    "+95" to "Myanmar",
+    "+212" to "Morocco",
+    "+213" to "Algeria",
+    "+216" to "Tunisia",
+    "+234" to "Nigeria",
+    "+251" to "Ethiopia",
+    "+254" to "Kenya",
+    "+255" to "Tanzania",
+    "+256" to "Uganda",
+    "+260" to "Zambia",
+    "+263" to "Zimbabwe",
+    "+351" to "Portugal",
+    "+353" to "Ireland",
+    "+358" to "Finland",
+    "+380" to "Ukraine",
+    "+420" to "Czechia",
+    "+852" to "Hong Kong",
+    "+880" to "Bangladesh",
+    "+966" to "Saudi Arabia",
+    "+971" to "United Arab Emirates",
+    "+972" to "Israel",
+    "+973" to "Bahrain",
+    "+974" to "Qatar",
+    "+975" to "Bhutan",
+    "+976" to "Mongolia",
+    "+977" to "Nepal",
+).sortedByDescending { it.first.length }
+
+private fun countryForPhone(phone: String): String {
+    if (!phone.startsWith("+")) return "Include + and your country calling code"
+    val prefix = CallingCodes.firstOrNull { (code, _) -> phone.startsWith(code) }
+    if (prefix?.first == "+1") return "Region detected: North American Numbering Plan (+1)"
+    return prefix?.let { "Country/region detected: ${it.second} (${it.first})" }
+        ?: "Country calling code not recognized"
+}
 
 class MainActivity : ComponentActivity() {
     private val accountViewModel: AccountViewModel by viewModels {
@@ -145,6 +228,7 @@ data class AppState(
     val profile: UserProfile? = null,
     val conversations: List<Conversation> = emptyList(),
     val contacts: List<UserProfile> = emptyList(),
+    val matchedContacts: List<UserProfile> = emptyList(),
     val messages: List<LocalMessage> = emptyList(),
     val groups: List<GroupChat> = emptyList(),
     val channels: List<ChannelChat> = emptyList(),
@@ -196,24 +280,66 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         }
     }
 
-    fun signIn(username: String, password: String) = authenticate {
-        auth.login(username.trim(), password)
+    fun signIn(phoneNumber: String, email: String, password: String) = authenticate {
+        auth.login(phoneNumber.trim(), email.trim(), password)
     }
 
-    fun register(username: String, nickname: String, password: String, accepted: Boolean) = authenticate {
+    fun upgradeLegacyAccount(username: String, phoneNumber: String, email: String, password: String) = authenticate {
+        auth.upgradeLegacyAccount(username.trim(), phoneNumber.trim(), email.trim(), password)
+    }
+
+    fun register(
+        username: String,
+        nickname: String,
+        phoneNumber: String,
+        email: String,
+        password: String,
+        accepted: Boolean,
+    ) = authenticate {
         require(accepted) { "Accept the Terms, Privacy Policy, and Community Guidelines to continue." }
-        auth.register(username.trim(), nickname.trim(), password, accepted)
+        auth.register(username.trim(), nickname.trim(), phoneNumber.trim(), email.trim(), password, accepted)
     }
 
-    fun requestRecovery(username: String, email: String) = perform {
-        auth.requestRecovery(username.trim(), email.trim())
+    fun requestRecovery(phoneNumber: String, email: String, username: String) = perform {
+        auth.requestRecovery(phoneNumber.trim(), email.trim(), username.trim().ifEmpty { null })
         mutableState.value = mutableState.value.copy(
             notice = "If the account exists, your recovery request has been sent for review.",
         )
     }
 
-    fun resetPassword(username: String, code: String, password: String) = authenticate {
-        auth.resetPassword(username.trim(), code.trim(), password)
+    fun resetPassword(phoneNumber: String, email: String, code: String, password: String) = authenticate {
+        auth.resetPassword(phoneNumber.trim(), email.trim(), code.trim(), password)
+    }
+
+    fun findDeviceContacts() = perform {
+        check(context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            "Allow Contacts access to find people already using NUVORA."
+        }
+        val numbers = LinkedHashSet<String>()
+        var scanned = 0
+        context.contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            arrayOf(ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            val numberColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext() && numbers.size < 250 && scanned < 5000) {
+                scanned += 1
+                val normalized = normalizeInternationalPhone(cursor.getString(numberColumn))
+                if (normalized != null) numbers.add(normalized)
+            }
+        }
+        val matches = requireRepository().matchContacts(numbers.toList())
+        mutableState.value = mutableState.value.copy(
+            matchedContacts = matches,
+            notice = if (matches.isEmpty()) {
+                "No NUVORA users were found in the first 250 international phone numbers."
+            } else {
+                "Found ${matches.size} NUVORA contact${if (matches.size == 1) "" else "s"}."
+            },
+        )
     }
 
     fun refresh() = perform {
@@ -750,11 +876,32 @@ class AccountViewModel(private val context: Context) : ViewModel() {
     private fun requireRepository(): NativeRepository =
         repository ?: error("Sign in to use NUVORA messaging.")
 
+    private fun normalizeInternationalPhone(value: String?): String? {
+        val normalized = value.orEmpty().trim().replace(Regex("[()\\s.-]"), "")
+        val e164Pattern = Regex("^\\+[1-9]\\d{7,14}$")
+        if (e164Pattern.matches(normalized)) return normalized
+        val digits = normalized.filter(Char::isDigit)
+        if (digits.startsWith("00")) {
+            return "+${digits.drop(2)}".takeIf(e164Pattern::matches)
+        }
+        val accountPhone = mutableState.value.profile?.phoneNumber.orEmpty()
+        val countryCode = CallingCodes.firstOrNull { (code, _) -> accountPhone.startsWith(code) }?.first
+            ?: return null
+        val callingDigits = countryCode.drop(1)
+        val internationalDigits = when {
+            digits.startsWith(callingDigits) -> digits
+            digits.startsWith("0") -> "$callingDigits${digits.drop(1)}"
+            countryCode == "+1" && digits.length == 10 -> "$callingDigits$digits"
+            else -> "$callingDigits$digits"
+        }
+        return "+$internationalDigits".takeIf(e164Pattern::matches)
+    }
+
     private fun readableError(error: Throwable): String =
         if (error is HttpException) {
             when (error.code()) {
                 400, 401, 403, 404, 409, 429 -> serverError(error)
-                else -> "NUVORA server returned ${error.code()}. Try again shortly."
+                else -> serverError(error)
             }
         } else if (error is IOException) {
             "NUVORA could not reach its server. Check your internet connection and try again."
@@ -765,9 +912,13 @@ class AccountViewModel(private val context: Context) : ViewModel() {
     private fun serverError(error: HttpException): String {
         val message = runCatching { error.response()?.errorBody()?.string() }.getOrNull()
         val parsed = runCatching {
-            Regex("\"error\"\\s*:\\s*\"([^\"]+)\"").find(message.orEmpty())?.groupValues?.get(1)
+            JSONObject(message.orEmpty()).optString("error").takeIf { it.isNotBlank() }
         }.getOrNull()
-        return parsed ?: "NUVORA server rejected the request (${error.code()})."
+        val reference = runCatching {
+            JSONObject(message.orEmpty()).optString("reference").takeIf { it.isNotBlank() }
+        }.getOrNull()
+        val explanation = parsed ?: "NUVORA server returned ${error.code()}."
+        return if (reference != null) "$explanation Reference: $reference" else explanation
     }
 
     class Factory(private val context: Context) : ViewModelProvider.Factory {
@@ -783,6 +934,20 @@ class AccountViewModel(private val context: Context) : ViewModel() {
 private fun NuvoraApp(viewModel: AccountViewModel) {
     val state by viewModel.state.collectAsState()
     val nav = rememberNavController()
+    val context = LocalContext.current
+    val contactsPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) viewModel.findDeviceContacts()
+        else viewModel.reportError(SecurityException("Contacts permission is needed to match your device contacts with NUVORA users."))
+    }
+    val importContacts: () -> Unit = {
+        if (context.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED) {
+            viewModel.findDeviceContacts()
+        } else {
+            contactsPermission.launch(android.Manifest.permission.READ_CONTACTS)
+        }
+    }
     LaunchedEffect(state.session?.token) {
         val route = nav.currentDestination?.route
         if (state.session != null && route in setOf("welcome", "login", "register", "recovery")) {
@@ -806,6 +971,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
             LoginScreen(
                 state,
                 onLogin = viewModel::signIn,
+                onUpgrade = viewModel::upgradeLegacyAccount,
                 onRegister = { nav.navigate("register") },
                 onRecovery = { nav.navigate("recovery") },
             )
@@ -839,6 +1005,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
                 onCreateChannel = { nav.navigate("create-channel") },
                 onProfile = { nav.navigate("profile") },
                 onNotifications = { viewModel.loadNotifications(); nav.navigate("notifications") },
+                onImportContacts = importContacts,
             )
         }
         composable(
@@ -992,26 +1159,56 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSignIn: () -> Unit) {
 @Composable
 private fun LoginScreen(
     state: AppState,
-    onLogin: (String, String) -> Unit,
+    onLogin: (String, String, String) -> Unit,
+    onUpgrade: (String, String, String, String) -> Unit,
     onRegister: () -> Unit,
     onRecovery: () -> Unit,
 ) {
+    var phoneNumber by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var upgrading by remember { mutableStateOf(false) }
     AuthLayout(
         eyebrow = "WELCOME BACK",
         title = "Your people,\none tap away.",
         subtitle = "Sign in to continue.",
         state = state,
     ) {
-        NuvoraField(username, { username = it }, "Username")
+        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", keyboardType = KeyboardType.Phone)
+        Text(countryForPhone(phoneNumber), color = SecondaryText, fontSize = 11.sp)
         Spacer(Modifier.height(12.dp))
-        NuvoraField(password, { password = it }, "Password", password = true)
+        NuvoraField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
+        Spacer(Modifier.height(12.dp))
+        if (upgrading) {
+            NuvoraField(username, { username = it }, "Existing username")
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Link an older account using its existing password. If it has no password, use administrator-reviewed recovery.",
+                color = SecondaryText,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+        }
+        NuvoraField(password, { password = it }, if (upgrading) "Existing account password" else "Password", password = true)
         TextButton(
             onClick = onRecovery,
             modifier = Modifier.align(Alignment.End),
         ) { Text("Forgot password?", color = ElectricBlue, fontSize = 13.sp) }
-        PrimaryButton("Sign in", state.busy) { onLogin(username, password) }
+        PrimaryButton(if (upgrading) "Link existing account" else "Sign in", state.busy) {
+            if (upgrading) onUpgrade(username, phoneNumber, email, password)
+            else onLogin(phoneNumber, email, password)
+        }
+        TextButton(
+            onClick = { upgrading = !upgrading },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) {
+            Text(
+                if (upgrading) "Back to phone and email sign-in" else "Have an older username account? Link it",
+                color = SecondaryText,
+                fontSize = 12.sp,
+            )
+        }
         TextButton(onClick = onRegister, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("Create account", color = SecondaryText)
         }
@@ -1021,58 +1218,98 @@ private fun LoginScreen(
 @Composable
 private fun RegisterScreen(
     state: AppState,
-    onRegister: (String, String, String, Boolean) -> Unit,
+    onRegister: (String, String, String, String, String, Boolean) -> Unit,
     onLogin: () -> Unit,
 ) {
     var nickname by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
+    var phoneNumber by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var accepted by remember { mutableStateOf(false) }
+    var policy by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     AuthLayout(
         eyebrow = "JOIN NUVORA",
         title = "Create your\naccount.",
-        subtitle = "A username, a display name, and a strong password.",
+        subtitle = "Create a secure account with your phone number and email.",
         state = state,
     ) {
         NuvoraField(username, { username = it }, "Username")
         Spacer(Modifier.height(10.dp))
         NuvoraField(nickname, { nickname = it }, "Display name")
         Spacer(Modifier.height(10.dp))
+        NuvoraField(phoneNumber, { phoneNumber = it }, "Phone with country code", keyboardType = KeyboardType.Phone)
+        Text(countryForPhone(phoneNumber), color = SecondaryText, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        NuvoraField(email, { email = it }, "Email", keyboardType = KeyboardType.Email)
+        Spacer(Modifier.height(10.dp))
         NuvoraField(password, { password = it }, "Password", password = true)
         Spacer(Modifier.height(14.dp))
         Text(
-            "12–128 characters, with at least one letter and one number.",
+            "Use at least 6 characters and include at least one special character.",
             color = SecondaryText,
             fontSize = 12.sp,
             lineHeight = 17.sp,
         )
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = accepted, onCheckedChange = { accepted = it })
-            Text(
-                "I agree to the Terms, Privacy Policy, and Community Guidelines.",
-                color = SecondaryText,
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-            )
+            Column {
+                Text("I have read and agree to:", color = SecondaryText, fontSize = 11.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { policy = "Terms of Service" }) { Text("Terms", color = ElectricBlue, fontSize = 11.sp) }
+                    TextButton(onClick = { policy = "Privacy Policy" }) { Text("Privacy", color = ElectricBlue, fontSize = 11.sp) }
+                    TextButton(onClick = { policy = "Community Guidelines" }) { Text("Guidelines", color = ElectricBlue, fontSize = 11.sp) }
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
-        PrimaryButton("Create account", state.busy || !accepted) { onRegister(username, nickname, password, accepted) }
+        PrimaryButton("Create account", state.busy || !accepted) {
+            onRegister(username, nickname, phoneNumber, email, password, accepted)
+        }
+        TextButton(
+            onClick = {
+                val invite = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(
+                        Intent.EXTRA_TEXT,
+                        "Join me on NUVORA for private messaging. Download the Android app: https://github.com/mayanja2207/Nuvora/releases/download/android-latest/nuvora.apk",
+                    )
+                }
+                context.startActivity(Intent.createChooser(invite, "Invite friends to NUVORA"))
+            },
+            modifier = Modifier.align(Alignment.CenterHorizontally),
+        ) { Text("Invite a friend", color = ElectricBlue) }
         TextButton(onClick = onLogin, modifier = Modifier.align(Alignment.CenterHorizontally)) {
             Text("Already registered? Sign in", color = SecondaryText)
         }
+    }
+    policy?.let { title ->
+        val policyText = when (title) {
+            "Terms of Service" -> "Use NUVORA lawfully and respectfully. You are responsible for your account credentials and activity. Do not abuse, threaten, impersonate, or disrupt other users. NUVORA may restrict accounts that violate these rules. Messaging availability depends on the service and an internet connection."
+            "Privacy Policy" -> "NUVORA uses your phone number and email to create and secure your account, and your phone number to match contacts only when you grant Contacts permission and ask to find friends. Contact numbers are sent securely for matching and are not saved by the matching endpoint. Messages are encrypted on your device before upload. Account and service data are processed by the NUVORA server."
+            else -> "Be respectful. Do not harass, threaten, impersonate, spam, or share unlawful content. Report abuse through the app. Keep your account credentials private and respect other people’s privacy."
+        }
+        AlertDialog(
+            onDismissRequest = { policy = null },
+            title = { Text(title) },
+            text = { Text(policyText) },
+            confirmButton = { TextButton(onClick = { policy = null }) { Text("Close") } },
+        )
     }
 }
 
 @Composable
 private fun RecoveryScreen(
     state: AppState,
-    onRequest: (String, String) -> Unit,
-    onReset: (String, String, String) -> Unit,
+    onRequest: (String, String, String) -> Unit,
+    onReset: (String, String, String, String) -> Unit,
     onBack: () -> Unit,
     onSignedIn: () -> Unit,
 ) {
-    var username by remember { mutableStateOf("") }
+    var phoneNumber by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     AuthLayout(
@@ -1082,21 +1319,30 @@ private fun RecoveryScreen(
         state = state,
         onBack = onBack,
     ) {
-        NuvoraField(username, { username = it }, "Username")
+        NuvoraField(email, { email = it }, "Registered email", keyboardType = KeyboardType.Email)
         Spacer(Modifier.height(10.dp))
-        NuvoraField(email, { email = it }, "Recovery email", keyboardType = KeyboardType.Email)
+        NuvoraField(phoneNumber, { phoneNumber = it }, "Registered phone with country code", keyboardType = KeyboardType.Phone)
+        Text(countryForPhone(phoneNumber), color = SecondaryText, fontSize = 11.sp)
+        Spacer(Modifier.height(10.dp))
+        NuvoraField(username, { username = it }, "Username (older accounts only)")
+        Text(
+            "Older accounts without phone/email on file need the username so an administrator can verify the request.",
+            color = SecondaryText,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+        )
         Spacer(Modifier.height(12.dp))
-        SecondaryButton("Request recovery", state.busy) { onRequest(username, email) }
+        SecondaryButton("Request recovery", state.busy) { onRequest(phoneNumber, email, username) }
         Spacer(Modifier.height(20.dp))
         HorizontalDivider(color = Color(0xFF27375E))
         Spacer(Modifier.height(18.dp))
-        Text("Have an approved recovery code?", color = IceWhite, fontWeight = FontWeight.SemiBold)
+        Text("Have an administrator-issued 4-digit code?", color = IceWhite, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(12.dp))
-        NuvoraField(code, { code = it }, "One-time code")
+        NuvoraField(code, { code = it.take(4) }, "4-digit code", keyboardType = KeyboardType.Number)
         Spacer(Modifier.height(10.dp))
         NuvoraField(password, { password = it }, "New password", password = true)
         Spacer(Modifier.height(14.dp))
-        PrimaryButton("Reset password", state.busy) { onReset(username, code, password) }
+        PrimaryButton("Reset password", state.busy) { onReset(phoneNumber, email, code, password) }
         if (state.session != null) {
             TextButton(onClick = onSignedIn) { Text("Continue to NUVORA", color = IceWhite) }
         }
@@ -1147,6 +1393,7 @@ private fun HomeHub(
     onCreateChannel: () -> Unit,
     onProfile: () -> Unit,
     onNotifications: () -> Unit,
+    onImportContacts: () -> Unit,
 ) {
     var tab by remember { mutableStateOf("Chats") }
     LaunchedEffect(tab) {
@@ -1180,6 +1427,7 @@ private fun HomeHub(
                         state = state,
                         onSearch = viewModel::loadContact,
                         onOpen = { user -> onOpenChat(user.id, user.nickname) },
+                        onImport = onImportContacts,
                     )
                     "Groups" -> GroupsPage(state, viewModel, onCreateGroup, onOpenGroup)
                     "Channels" -> ChannelsPage(
@@ -1266,6 +1514,7 @@ private fun ContactsPage(
     state: AppState,
     onSearch: (String) -> Unit,
     onOpen: (UserProfile) -> Unit,
+    onImport: () -> Unit,
 ) {
     var query by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
@@ -1274,6 +1523,14 @@ private fun ContactsPage(
         NuvoraField(query, { query = it }, "Search by username", leading = "⌕")
         Spacer(Modifier.height(10.dp))
         PrimaryButton("Find user", state.busy) { onSearch(query) }
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton("Match device contacts", state.busy, onImport)
+        Text(
+            "With your permission, up to 250 contact numbers are sent securely to find NUVORA users. Local numbers use your account's country code when available; numbers are not saved to NUVORA.",
+            color = SecondaryText,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+        )
         state.contact?.let { user ->
             Spacer(Modifier.height(18.dp))
             GlassCard {
@@ -1288,6 +1545,26 @@ private fun ContactsPage(
                 }
                 Spacer(Modifier.height(16.dp))
                 PrimaryButton("Message securely", false) { onOpen(user) }
+            }
+        }
+        if (state.matchedContacts.isNotEmpty()) {
+            Spacer(Modifier.height(18.dp))
+            Text("On NUVORA", color = IceWhite, fontWeight = FontWeight.SemiBold)
+            LazyColumn(Modifier.weight(1f)) {
+                items(state.matchedContacts.distinctBy { it.id }, key = { it.id }) { user ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpen(user) }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PhotoAvatar(user.nickname, user.photoUrl, 48.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(user.nickname, color = IceWhite)
+                            Text("@${user.username}", color = SecondaryText, fontSize = 11.sp)
+                        }
+                        Text("Message ›", color = ElectricBlue, fontSize = 12.sp)
+                    }
+                }
             }
         }
         if (state.contacts.isNotEmpty()) {
