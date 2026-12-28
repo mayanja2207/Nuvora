@@ -2076,7 +2076,8 @@ private fun ConversationScreen(
                     Text(contact?.nickname ?: "Conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
                 }
-                TextButton(onClick = { contact?.let { CallRequest.target = it.id to it.nickname } }, enabled = contact != null) { Text("✆ Call", color = ElectricBlue) }
+                HeaderIcon(R.drawable.ic_nav_calls, "Voice call") { contact?.let { CallRequest.video = false; CallRequest.target = it.id to it.nickname } }
+                HeaderIcon(R.drawable.ic_video, "Video call") { contact?.let { CallRequest.video = true; CallRequest.target = it.id to it.nickname } }
                 Box {
                     TextButton(onClick = { chatMenu = true }) { Text("⋮", color = IceWhite, fontSize = 22.sp) }
                     androidx.compose.material3.DropdownMenu(expanded = chatMenu, onDismissRequest = { chatMenu = false }) {

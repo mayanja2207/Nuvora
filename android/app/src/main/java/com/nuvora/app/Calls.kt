@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.RingtoneManager
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -29,9 +30,12 @@ import org.webrtc.*
 import org.webrtc.audio.JavaAudioDeviceModule
 
 /** Set by a chat's call button. */
-object CallRequest { var target by mutableStateOf<Pair<String, String>?>(null) }
+object CallRequest {
+    var video = false
+    var target by mutableStateOf<Pair<String, String>?>(null)
+}
 
-private data class Call(val id: String, val name: String, val peerId: String, val offer: String?, val incoming: Boolean)
+private data class Call(val id: String, val name: String, val peerId: String, val offer: String?, val incoming: Boolean, val video: Boolean)
 
 private val http = OkHttpClient()
 
@@ -46,8 +50,17 @@ private suspend fun api(token: String, path: String, body: JSONObject? = null): 
     }
 }
 
-/** One voice connection. Audio travels phone to phone, using a free public STUN server. */
-private class Voice(context: Context) {
+/** One call connection. Audio travels phone to phone, using a free public STUN server. */
+private class Voice(context: Context, val video: Boolean) {
+    private val egl = EglBase.create()
+    private var camera: CameraVideoCapturer? = null
+    private var helper: SurfaceTextureHelper? = null
+    private var videoSource: VideoSource? = null
+    private val microphone: AudioTrack
+    var localView: SurfaceViewRenderer? = null
+        private set
+    var remoteView: SurfaceViewRenderer? = null
+        private set
     private val gathered = CompletableDeferred<Unit>()
     @Volatile var failed = false
     private val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -59,7 +72,11 @@ private class Voice(context: Context) {
     init {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
         module = JavaAudioDeviceModule.builder(context).createAudioDeviceModule()
-        factory = PeerConnectionFactory.builder().setAudioDeviceModule(module).createPeerConnectionFactory()
+        factory = PeerConnectionFactory.builder().setAudioDeviceModule(module)
+            .setVideoEncoderFactory(DefaultVideoEncoderFactory(egl.eglBaseContext, true, true))
+            .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
+            .createPeerConnectionFactory()
+        if (video) remoteView = SurfaceViewRenderer(context).also { it.init(egl.eglBaseContext, null) }
         val ice = PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
         peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(listOf(ice)), object : PeerConnection.Observer {
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) { if (s == PeerConnection.IceGatheringState.COMPLETE) gathered.complete(Unit) }
@@ -72,11 +89,42 @@ private class Voice(context: Context) {
             override fun onRemoveStream(s: MediaStream) {}
             override fun onDataChannel(d: DataChannel) {}
             override fun onRenegotiationNeeded() {}
+            override fun onAddTrack(receiver: RtpReceiver, streams: Array<out MediaStream>) {
+                val track = receiver.track()
+                val view = remoteView
+                if (track is VideoTrack && view != null) track.addSink(view)
+            }
         })!!
         source = factory.createAudioSource(MediaConstraints())
-        peer.addTrack(factory.createAudioTrack("mic", source), listOf("nuvora"))
+        microphone = factory.createAudioTrack("mic", source)
+        peer.addTrack(microphone, listOf("nuvora"))
         audio.mode = AudioManager.MODE_IN_COMMUNICATION
+        audio.isSpeakerphoneOn = video
+        if (video) startCamera(context)
     }
+
+    private fun startCamera(context: Context) {
+        val cameras = Camera2Enumerator(context)
+        val name = cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.firstOrNull() ?: return
+        val capturer = cameras.createCapturer(name, null) ?: return
+        val textures = SurfaceTextureHelper.create("camera", egl.eglBaseContext)
+        val output = factory.createVideoSource(false)
+        capturer.initialize(textures, context, output.capturerObserver)
+        capturer.startCapture(640, 480, 24)
+        val view = SurfaceViewRenderer(context)
+        view.init(egl.eglBaseContext, null)
+        view.setZOrderMediaOverlay(true)
+        view.setMirror(true)
+        val track = factory.createVideoTrack("camera", output)
+        track.addSink(view)
+        peer.addTrack(track, listOf("nuvora"))
+        camera = capturer; helper = textures; videoSource = output; localView = view
+    }
+
+    fun mute(on: Boolean) { microphone.setEnabled(!on) }
+    @Suppress("DEPRECATION")
+    fun speaker(on: Boolean) { audio.isSpeakerphoneOn = on }
+    fun flip() { camera?.switchCamera(null) }
 
     private suspend fun describe(run: (SdpObserver) -> Unit): SessionDescription? {
         val result = CompletableDeferred<SessionDescription?>()
@@ -104,7 +152,11 @@ private class Voice(context: Context) {
         describe { peer.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
     }
     fun close() {
-        peer.dispose(); source.dispose(); factory.dispose(); module.release()
+        runCatching { camera?.stopCapture() }
+        camera?.dispose()
+        peer.dispose(); source.dispose(); videoSource?.dispose(); helper?.dispose(); factory.dispose(); module.release()
+        localView?.release(); remoteView?.release(); egl.release()
+        audio.isSpeakerphoneOn = false
         audio.mode = AudioManager.MODE_NORMAL
     }
 }
@@ -116,12 +168,17 @@ fun CallHost(token: String) {
     var call by remember { mutableStateOf<Call?>(null) }
     var answered by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("") }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        if (ok) answered = true else status = "Microphone permission is needed. Tap Accept to try again."
+    var engine by remember { mutableStateOf<Voice?>(null) }
+    var muted by remember { mutableStateOf(false) }
+    var loud by remember { mutableStateOf(false) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        if (results.values.all { it }) answered = true else status = "Microphone and camera permission are needed."
     }
     fun start() {
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) answered = true
-        else permission.launch(Manifest.permission.RECORD_AUDIO)
+        val needed = if (call?.video == true) listOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA)
+        else listOf(Manifest.permission.RECORD_AUDIO)
+        if (needed.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) answered = true
+        else permission.launch(needed.toTypedArray())
     }
     fun finish() {
         call?.let { logCall(context, it.peerId, it.name, it.incoming, answered) }
@@ -134,7 +191,8 @@ fun CallHost(token: String) {
         val target = CallRequest.target ?: return@LaunchedEffect
         CallRequest.target = null
         if (call == null) {
-            call = Call("", target.second, target.first, null, false)
+            call = Call("", target.second, target.first, null, false, CallRequest.video)
+            muted = false; loud = CallRequest.video
             status = "Calling…"
             start()
         }
@@ -143,8 +201,11 @@ fun CallHost(token: String) {
         while (true) {
             if (call == null) runCatching { api(token, "/incoming") }.getOrNull()?.let {
                 if (it.has("id") && call == null) {
-                    status = "Incoming voice call"
-                    call = Call(it.getString("id"), it.getString("name"), it.optString("from"), it.getString("offer"), true)
+                    val offer = it.getString("offer")
+                    val video = offer.contains("m=video")
+                    status = if (video) "Incoming video call" else "Incoming voice call"
+                    muted = false; loud = video
+                    call = Call(it.getString("id"), it.getString("name"), it.optString("from"), offer, true, video)
                 }
             }
             delay(3000)
@@ -170,7 +231,8 @@ fun CallHost(token: String) {
         var voice: Voice? = null
         var id = current.id
         try {
-            val v = Voice(context.applicationContext).also { voice = it }
+            val v = Voice(context.applicationContext, current.video).also { voice = it }
+            engine = v
             if (current.incoming) {
                 status = "Connecting…"
                 api(token, "/$id/answer", JSONObject().put("answer", v.answer(current.offer!!)))
@@ -198,26 +260,39 @@ fun CallHost(token: String) {
             delay(2500)
             finish()
         } finally {
+            engine = null
             voice?.close()
         }
     }
 
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(
-            Modifier.fillMaxSize().background(Color(0xFF070B24)).padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(current.name, color = Color.White, fontSize = 30.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(status, color = Color(0xFFA6B5D8))
-            Spacer(Modifier.height(56.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                Button(onClick = { finish() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5484D))) {
-                    Text(if (current.incoming && !answered) "Decline" else "End call")
+        Box(Modifier.fillMaxSize().background(Color(0xFF070B24))) {
+            val active = engine
+            val remote = active?.remoteView
+            val local = active?.localView
+            if (remote != null) AndroidView(factory = { remote }, modifier = Modifier.fillMaxSize())
+            if (local != null) AndroidView(factory = { local }, modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(110.dp, 150.dp))
+            Column(
+                Modifier.align(if (remote != null) Alignment.BottomCenter else Alignment.Center).padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(current.name, color = Color.White, fontSize = 30.sp)
+                Spacer(Modifier.height(10.dp))
+                Text(status, color = Color(0xFFA6B5D8))
+                Spacer(Modifier.height(32.dp))
+                if (active != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedButton(onClick = { muted = !muted; active.mute(muted) }) { Text(if (muted) "Unmute" else "Mute") }
+                    OutlinedButton(onClick = { loud = !loud; active.speaker(loud) }) { Text(if (loud) "Earpiece" else "Speaker") }
+                    if (current.video) OutlinedButton(onClick = { active.flip() }) { Text("Flip") }
                 }
-                if (current.incoming && !answered) Button(onClick = { start() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF12B76A))) {
-                    Text("Accept")
+                Spacer(Modifier.height(16.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                    Button(onClick = { finish() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE5484D))) {
+                        Text(if (current.incoming && !answered) "Decline" else "End call")
+                    }
+                    if (current.incoming && !answered) Button(onClick = { start() }, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF12B76A))) {
+                        Text("Accept")
+                    }
                 }
             }
         }
@@ -258,7 +333,7 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
                 }
                 if (peer.isNotEmpty()) {
                     TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("Chat") }
-                    androidx.compose.material3.IconButton(onClick = { CallRequest.target = peer to entry.getString("name") }) {
+                    androidx.compose.material3.IconButton(onClick = { CallRequest.video = false; CallRequest.target = peer to entry.getString("name") }) {
                         Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_calls), contentDescription = "Call", tint = Color(0xFF2EE66B))
                     }
                 }
