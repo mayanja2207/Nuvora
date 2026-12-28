@@ -11,6 +11,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -89,7 +90,7 @@ fun SettingsItem(icon: String, tint: Color, title: String, detail: String, onCli
 }
 
 /** Drag a message left or right to reply. */
-fun Modifier.swipeToReply(onReply: () -> Unit): Modifier = androidx.compose.ui.composed {
+fun Modifier.swipeToReply(onReply: () -> Unit): Modifier = composed {
     val reply by rememberUpdatedState(onReply)
     var drag by remember { mutableStateOf(0f) }
     this.graphicsLayer { translationX = drag }.pointerInput(Unit) {

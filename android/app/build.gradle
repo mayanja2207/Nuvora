@@ -30,16 +30,24 @@ android {
         targetSdk 35
         versionCode 1
         versionName "1.0.0"
+        // Push settings from the GOOGLE_SERVICES_JSON secret. A missing or badly pasted secret never stops the build.
         def firebaseJson = System.getenv("GOOGLE_SERVICES_JSON")
-        if (firebaseJson) {
-            def config = new groovy.json.JsonSlurper().parseText(firebaseJson)
-            def client = config.client.find { it.client_info.android_client_info.package_name == "com.nuvora.app" }
-            resValue "string", "google_app_id", client.client_info.mobilesdk_app_id
-            resValue "string", "google_api_key", client.api_key[0].current_key
-            resValue "string", "gcm_defaultSenderId", config.project_info.project_number
-            resValue "string", "project_id", config.project_info.project_id
+        def alreadySet = file("src/main/res/values/firebase.xml").with { it.exists() && it.text.contains("google_app_id") }
+        if (firebaseJson && !alreadySet) {
+            try {
+                def config = new groovy.json.JsonSlurper().parseText(firebaseJson)
+                def client = config.client.find { it.client_info.android_client_info.package_name == "com.nuvora.app" }
+                def values = [
+                    google_app_id      : client.client_info.mobilesdk_app_id,
+                    google_api_key     : client.api_key[0].current_key,
+                    gcm_defaultSenderId: config.project_info.project_number,
+                    project_id         : config.project_info.project_id,
+                ]
+                values.each { name, value -> resValue "string", name, value.toString() }
+            } catch (Exception e) {
+                logger.warn("GOOGLE_SERVICES_JSON is not valid; building without push notifications.")
+            }
         }
-        ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
         buildConfigField "String", "API_BASE_URL", "\"${serverBaseUrl}\""
     }
 
