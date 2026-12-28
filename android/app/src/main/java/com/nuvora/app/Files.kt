@@ -352,7 +352,7 @@ fun FileBubble(token: String, text: String, outgoing: Boolean) {
             val extension = info.optString("name").substringAfterLast('.').lowercase()
             if (extension in setOf("jpg", "jpeg", "png", "webp")) PhotoPreview(token, info)
             if (voice) LinearProgressIndicator(
-                progress = if (duration > 0) position.toFloat() / duration else 0f,
+                progress = { if (duration > 0) position.toFloat() / duration else 0f },
                 modifier = Modifier.width(220.dp).padding(top = 8.dp), color = Color(0xFF29D3FF),
             )
             if (voice && duration > 0) Text("%d:%02d / %d:%02d".format(position / 60000, position / 1000 % 60, duration / 60000, duration / 1000 % 60), color = Color.White, fontSize = 11.sp)

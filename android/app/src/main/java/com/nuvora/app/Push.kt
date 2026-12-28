@@ -24,7 +24,8 @@ class PushService : FirebaseMessagingService() {
 @Composable
 fun PushRegistration(session: String) {
     LaunchedEffect(session) {
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { device ->
+        val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull() ?: return@LaunchedEffect
+        messaging.token.addOnSuccessListener { device ->
             Thread {
                 runCatching {
                     val body = JSONObject().put("token", device).toString().toRequestBody("application/json".toMediaType())

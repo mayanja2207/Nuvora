@@ -23,6 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       NUVORA_API_BASE_URL: ${{ vars.NUVORA_API_BASE_URL }}
+      GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4

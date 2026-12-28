@@ -89,7 +89,7 @@ fun SettingsItem(icon: String, tint: Color, title: String, detail: String, onCli
 }
 
 /** Drag a message left or right to reply. */
-fun Modifier.swipeToReply(onReply: () -> Unit): Modifier = androidx.compose.runtime.composed {
+fun Modifier.swipeToReply(onReply: () -> Unit): Modifier = androidx.compose.ui.composed {
     val reply by rememberUpdatedState(onReply)
     var drag by remember { mutableStateOf(0f) }
     this.graphicsLayer { translationX = drag }.pointerInput(Unit) {

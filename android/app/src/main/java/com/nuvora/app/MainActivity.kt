@@ -702,7 +702,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         syncJob?.cancel()
         messageObserver?.cancel()
         WorkManager.getInstance(context).cancelUniqueWork("nuvora-background-sync")
-        com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken()
+        runCatching { com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken() }
         val result = runCatching { auth.logout(token) }
         repository = null
         activeConversation = null
