@@ -18,12 +18,14 @@ fun isControl(text: String) = text.startsWith(REACT_PREFIX) || text.startsWith("
 
 @Composable
 fun Splash() {
-    Column(Modifier.fillMaxSize().background(Color(0xFF070B24)), Arrangement.Center, Alignment.CenterHorizontally) {
-        Image(painterResource(R.drawable.nuvora_mark), contentDescription = "NUVORA", modifier = Modifier.size(150.dp))
+    Column(Modifier.fillMaxSize().nebula(), Arrangement.Center, Alignment.CenterHorizontally) {
+        Image(painterResource(R.drawable.nuvora_logo), contentDescription = "NUVORA", modifier = Modifier.size(150.dp))
         Text("NUVORA", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
         Text("— PREMIUM —", color = Color(0xFFFFC83D), fontWeight = FontWeight.Bold)
         Text("Connect Beyond Limits", color = Color(0xFFEAF0FF))
         Spacer(Modifier.height(40.dp))
         CircularProgressIndicator(color = Color(0xFF29D3FF))
+        Spacer(Modifier.height(48.dp))
+        Text("Powered by NOOR MODZ", color = Color(0xFFA6B5D8), fontSize = 12.sp)
     }
 }

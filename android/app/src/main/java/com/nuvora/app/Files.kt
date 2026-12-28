@@ -165,7 +165,7 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
                         }
                     },
                 contentAlignment = Alignment.Center,
-            ) { Text("🎙", fontSize = 22.sp) }
+            ) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_mic), contentDescription = "Hold to record a voice note", tint = Color.White) }
         }
     }
 }

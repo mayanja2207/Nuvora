@@ -248,13 +248,20 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
             val entry = items[index]
             val peer = entry.optString("peer")
             val missed = entry.getBoolean("incoming") && !entry.getBoolean("answered")
-            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Ring(entry.getString("name"))
+                Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(entry.getString("name"), color = if (missed) Color(0xFFFF6B6B) else Color.White, fontSize = 17.sp)
                     val kind = if (missed) "↙ Missed" else if (entry.getBoolean("incoming")) "↙ Incoming" else "↗ Outgoing"
                     Text(kind + " • " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(entry.getLong("at")), color = Color(0xFFA6B5D8), fontSize = 12.sp)
                 }
-                if (peer.isNotEmpty()) TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("💬 Open") }
+                if (peer.isNotEmpty()) {
+                    TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("Chat") }
+                    androidx.compose.material3.IconButton(onClick = { CallRequest.target = peer to entry.getString("name") }) {
+                        Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_calls), contentDescription = "Call", tint = Color(0xFF2EE66B))
+                    }
+                }
             }
         }
     }

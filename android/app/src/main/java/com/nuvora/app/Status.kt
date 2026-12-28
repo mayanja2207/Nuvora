@@ -100,11 +100,16 @@ fun StatusPage(token: String, audience: List<String>) {
             Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("📷 Photo") }
         }
         Text("Shared with your contacts for 24 hours. Status is not end-to-end encrypted.", color = Muted, fontSize = 11.sp)
+        Text("Recent updates", color = Ink, modifier = Modifier.padding(top = 10.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(feed, key = { it.getString("id") }) { item ->
-                Column(Modifier.fillMaxWidth().clickable { open = item }.padding(vertical = 10.dp)) {
+                Row(Modifier.fillMaxWidth().clickable { open = item }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Ring(item.getString("name"))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
                     Text(if (item.getBoolean("mine")) "My status" else item.getString("name"), color = Ink, fontSize = 16.sp)
-                    Text(if (item.getBoolean("hasPhoto")) "📷 Photo" else item.getString("text"), color = Muted, maxLines = 1)
+                    Text(if (item.getBoolean("hasPhoto")) "Photo" else item.getString("text"), color = Muted, maxLines = 1)
+                    }
                 }
             }
         }
