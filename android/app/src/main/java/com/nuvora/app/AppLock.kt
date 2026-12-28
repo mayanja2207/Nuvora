@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -115,7 +116,9 @@ fun PhotoViewer(name: String, photo: androidx.compose.ui.graphics.ImageBitmap, o
         properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
-            androidx.compose.foundation.Image(photo, contentDescription = "$name profile photo", modifier = Modifier.fillMaxWidth())
+            androidx.compose.foundation.Image(photo, contentDescription = "$name profile photo",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.size(320.dp).clip(androidx.compose.foundation.shape.CircleShape))
             Spacer(Modifier.height(16.dp))
             Text(name, color = Color.White, fontSize = 20.sp)
             TextButton(onClick = onClose) { Text("Close") }

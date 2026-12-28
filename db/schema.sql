@@ -219,3 +219,24 @@ CREATE TABLE IF NOT EXISTS native_status_views (
   viewer_id TEXT NOT NULL,
   PRIMARY KEY (status_id, viewer_id)
 );
+
+CREATE TABLE IF NOT EXISTS support_reports (
+  id UUID PRIMARY KEY,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  category VARCHAR(20) NOT NULL,
+  body TEXT NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'New',
+  reply TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS support_reports_user_idx ON support_reports (user_id, created_at DESC);
+
+ALTER TABLE group_members ADD COLUMN IF NOT EXISTS role VARCHAR(12) NOT NULL DEFAULT 'member';
+ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS admins_only BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id BIGSERIAL PRIMARY KEY,
+  action TEXT NOT NULL,
+  status INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

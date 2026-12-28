@@ -288,3 +288,13 @@ button { color: inherit; }
   .welcome-copy h1 { font-size: 31px; }
   .admin-panel-heading { padding-right: 12px; padding-left: 12px; }
 }
+
+/* NUVORA admin theme */
+.admin-body { background: #070b24; color: #eaf0ff; }
+.admin-body .admin-panel, .admin-body .admin-login-card, .admin-body .admin-report { background: #10163a; border-color: #273066; color: #eaf0ff; }
+.admin-body input, .admin-body select, .admin-body textarea { background: #1a2150; color: #eaf0ff; border: 1px solid #343f80; border-radius: 8px; padding: 6px; }
+.admin-body p, .admin-body .subtle { color: #a6b5d8; }
+.admin-body button:not(.ban-button) { background: linear-gradient(90deg, #7c3aed, #2f9bff); color: #fff; border: 0; border-radius: 9px; padding: 8px 12px; }
+.support-scroll { overflow-x: auto; }
+.support-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.support-table th, .support-table td { padding: 8px; border-bottom: 1px solid #273066; text-align: left; vertical-align: top; }

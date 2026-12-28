@@ -829,7 +829,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                     throw cancelled
                 } catch (error: Exception) {
                     if (error is HttpException && error.code() in listOf(401, 403)) {
-                        expireSession()
+                        expireSession(serverError(error))
                         return@launch
                     }
                     mutableState.value = mutableState.value.copy(
@@ -852,7 +852,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
             mutableState.value = mutableState.value.copy(connection = "Connected")
         } catch (error: Exception) {
             if (error is HttpException && error.code() in listOf(401, 403)) {
-                expireSession()
+                expireSession(serverError(error))
                 return
             }
             mutableState.value = mutableState.value.copy(
@@ -877,7 +877,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         )
     }
 
-    private suspend fun expireSession() {
+    private suspend fun expireSession(reason: String = "") {
         runCatching { auth.logout(mutableState.value.session?.token) }
         syncJob?.cancel()
         WorkManager.getInstance(context).cancelUniqueWork("nuvora-background-sync")
@@ -885,7 +885,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         mutableState.value = AppState(
             loading = false,
             connection = "Signed out",
-            error = "Your session expired. Sign in again.",
+            error = if (reason.contains("banned", true)) "Your account has been banned." else "Your session expired. Sign in again.",
         )
     }
 
@@ -988,7 +988,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
         }
     }
     if (state.loading) {
-        SplashScreen(state.connection)
+        Splash()
         return
     }
     NavHost(navController = nav, startDestination = if (state.session == null) "welcome" else "home") {
@@ -1408,7 +1408,9 @@ private fun AuthLayout(
             val logo = remember { context.assets.open("app-icon-192.png").use { BitmapFactory.decodeStream(it) }.asImageBitmap() }
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Spacer(Modifier.height(20.dp))
-                Image(logo, contentDescription = "NUVORA", modifier = Modifier.size(92.dp).clip(CircleShape))
+                Image(logo, contentDescription = "NUVORA", modifier = Modifier.size(120.dp).clip(RoundedCornerShape(28.dp)))
+                Text("NUVORA", color = IceWhite, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                Text("— PREMIUM —", color = Color(0xFFFFC83D), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(16.dp))
                 Text(title, color = IceWhite, fontSize = 26.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
@@ -1452,7 +1454,7 @@ private fun HomeHub(
     PageBackground {
         Column(Modifier.fillMaxSize().padding(WindowInsets.navigationBars.asPaddingValues())) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Image(logo, contentDescription = null, modifier = Modifier.size(38.dp).clip(CircleShape))
+                Image(logo, contentDescription = null, modifier = Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)))
                 Spacer(Modifier.width(10.dp))
                 Text(if (chatArea) "NUVORA" else tab, color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 Box {
@@ -1982,7 +1984,10 @@ private fun ConversationScreen(
     var chatMenu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
+    var reporting by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var forwarding by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<LocalMessage?>(null) }
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -2001,6 +2006,11 @@ private fun ConversationScreen(
                                 selected = null
                             }.padding(6.dp))
                         }
+                    }
+                    TextButton(onClick = { forwarding = message.text; selected = null }) { Text("Forward") }
+                    if (message.outgoing && state.contactKeyVerified) {
+                        if (!message.text.startsWith(FILE_PREFIX)) TextButton(onClick = { editing = message.id; text = message.text.removeSuffix("  (edited)"); selected = null }) { Text("Edit") }
+                        TextButton(onClick = { onSend("nvdel:${message.id}"); selected = null }) { Text("Delete for everyone") }
                     }
                     TextButton(onClick = { replyTo = message.text.substringAfterLast("\n").take(60); selected = null }) { Text("Reply") }
                     TextButton(onClick = {
@@ -2032,6 +2042,25 @@ private fun ConversationScreen(
         },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
     )
+    if (reporting) ReportUserDialog(state.session?.token.orEmpty(), state.contact?.id.orEmpty()) { reporting = false }
+    forwarding?.let { body ->
+        AlertDialog(
+            onDismissRequest = { forwarding = null },
+            title = { Text("Forward to") },
+            text = {
+                LazyColumn {
+                    items(state.conversations, key = { it.id }) { chat ->
+                        TextButton(onClick = {
+                            Drafts[chat.id] = body
+                            forwarding = null
+                            android.widget.Toast.makeText(context, "Open ${chat.nickname} and press send", android.widget.Toast.LENGTH_LONG).show()
+                        }) { Text(chat.nickname) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { forwarding = null }) { Text("Cancel") } },
+        )
+    }
     PageBackground {
         Column(
             Modifier.fillMaxSize().background(Prefs.wallpaper())
@@ -2070,6 +2099,7 @@ private fun ConversationScreen(
                             "Search" to { searching = true },
                             "Change wallpaper" to { Prefs.nextWallpaper(context) },
                             "Clear chat" to { confirmClear = true },
+                            "Report user" to { reporting = true },
                             "Refresh" to onRefresh,
                         ).forEach { (label, action) ->
                             androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { chatMenu = false; action() })
@@ -2106,10 +2136,10 @@ private fun ConversationScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(state.messages.filter { !it.text.startsWith(REACT_PREFIX) && fileLabel(it.text).contains(find, ignoreCase = true) }, key = { it.id }) { message ->
+                    items(state.messages.filter { !isControl(it.text) && fileLabel(it.text).contains(find, ignoreCase = true) }, key = { it.id }) { message ->
                         Column {
                         if (message.text.startsWith(FILE_PREFIX)) FileBubble(state.session?.token.orEmpty(), message.text, message.outgoing)
-                        else Box(Modifier.combinedClickable(onClick = {}, onLongClick = { selected = message })) {
+                        else Box(Modifier.swipeToReply { replyTo = message.text.substringAfterLast("\n").take(60) }.combinedClickable(onClick = {}, onLongClick = { selected = message })) {
                             MessageBubble(message)
                         }
                         reactions[message.id]?.let {
@@ -2144,7 +2174,8 @@ private fun ConversationScreen(
                     onClick = {
                         val outgoing = text
                         if (outgoing.isNotBlank()) {
-                            onSend(replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
+                            onSend(editing?.let { "nvedit:$it:$outgoing" } ?: replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
+                            editing = null
                             replyTo = null
                             text = ""
                             Drafts.remove(state.contact?.id.orEmpty())
@@ -2162,6 +2193,7 @@ private fun ConversationScreen(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun GroupConversationScreen(
     state: AppState,
@@ -2170,11 +2202,36 @@ private fun GroupConversationScreen(
     onTrustMember: (String) -> Unit,
 ) {
     var text by remember { mutableStateOf("") }
+    var replyTo by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var selected by remember { mutableStateOf<LocalMessage?>(null) }
+    var managing by remember { mutableStateOf(false) }
     val currentUserId = state.session?.id
     val recipients = state.groupParticipants.filterNot { it.id == currentUserId }
     val channel = state.activeChannel
     val canSend = recipients.isNotEmpty() && recipients.all { it.verified && it.publicKey != null } &&
         (channel == null || channel.role == "owner" || channel.role == "admin")
+    selected?.let { message ->
+        AlertDialog(
+            onDismissRequest = { selected = null },
+            title = { Text("Message") },
+            text = {
+                Column {
+                    TextButton(onClick = { replyTo = fileLabel(message.text).substringAfterLast("\n").take(60); selected = null }) { Text("Reply") }
+                    if (message.outgoing) {
+                        TextButton(onClick = { editing = message.id; text = message.text.removeSuffix("  (edited)"); selected = null }) { Text("Edit") }
+                        TextButton(onClick = { onSend("nvdel:${message.id}"); selected = null }) { Text("Delete for everyone") }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
+        )
+    }
+    if (managing) ManageDialog(
+        state.session?.token.orEmpty(),
+        if (state.activeChannel != null) "channel" else "group",
+        state.activeChannel?.id ?: state.activeGroup?.id.orEmpty(),
+    ) { managing = false }
     PageBackground {
         Column(
             Modifier.fillMaxSize()
@@ -2201,6 +2258,7 @@ private fun GroupConversationScreen(
                     )
                 }
             }
+            TextButton(onClick = { managing = true }, modifier = Modifier.fillMaxWidth()) { Text("⚙ Manage members and settings", color = ElectricBlue) }
             HorizontalDivider(color = Color(0xFF1D2A4E))
 
             if (state.messages.isEmpty()) {
@@ -2221,11 +2279,19 @@ private fun GroupConversationScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(state.messages, key = { it.id }) { message -> MessageBubble(message.copy(text = fileLabel(message.text))) }
+                    items(state.messages.filter { !isControl(it.text) }, key = { it.id }) { message ->
+                        Box(Modifier.swipeToReply { replyTo = fileLabel(message.text).substringAfterLast("\n").take(60) }
+                            .combinedClickable(onClick = {}, onLongClick = { selected = message })) {
+                            MessageBubble(message.copy(text = fileLabel(message.text)))
+                        }
+                    }
                 }
             }
             state.notice?.let {
                 Text(it, color = SecondaryText, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 15.dp, vertical = 4.dp))
+            }
+            replyTo?.let {
+                Text("↩ $it   ✕", color = ElectricBlue, fontSize = 12.sp, modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 18.dp, vertical = 4.dp))
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
@@ -2255,7 +2321,9 @@ private fun GroupConversationScreen(
                     onClick = {
                         val outgoing = text
                         if (outgoing.isNotBlank()) {
-                            onSend(outgoing)
+                            onSend(editing?.let { "nvedit:$it:$outgoing" } ?: replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
+                            editing = null
+                            replyTo = null
                             text = ""
                         }
                     },
@@ -2439,6 +2507,8 @@ private fun SettingsPage(
         Spacer(Modifier.height(12.dp))
         GlassCard { Prefs.WallpaperPicker() }
         Spacer(Modifier.height(12.dp))
+        GlassCard { ReportProblem(state.session?.token.orEmpty()) }
+        Spacer(Modifier.height(12.dp))
         SecondaryButton("Sign out", false, onLogout)
         Feedback(state)
         Spacer(Modifier.height(16.dp))
@@ -2495,7 +2565,15 @@ private fun BottomNavigation(selected: String, name: String, photo: String?, onS
                     .clickable { onSelect(label) }.padding(vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text(icon, color = if (active) ElectricBlue else IceWhite, fontSize = 20.sp)
+                androidx.compose.material3.Icon(
+                    androidx.compose.ui.res.painterResource(when (label) {
+                        "Chats" -> R.drawable.ic_nav_chats
+                        "Status" -> R.drawable.ic_nav_updates
+                        "Calls" -> R.drawable.ic_nav_calls
+                        else -> R.drawable.ic_nav_communities
+                    }),
+                    contentDescription = label, tint = if (active) ElectricBlue else IceWhite, modifier = Modifier.size(22.dp),
+                )
                 Text(if (label == "Status") "Updates" else label, color = if (active) ElectricBlue else IceWhite, fontSize = 12.sp)
             }
         }

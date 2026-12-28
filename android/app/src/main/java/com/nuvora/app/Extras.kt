@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 
 /** Choices that stay on this phone. */
 object Prefs {
@@ -82,5 +85,17 @@ fun SettingsItem(icon: String, tint: Color, title: String, detail: String, onCli
             Text(title, color = Color(0xFFEAF0FF), fontSize = 16.sp)
             Text(detail, color = Color(0xFFA6B5D8), fontSize = 12.sp)
         }
+    }
+}
+
+/** Drag a message left or right to reply. */
+fun Modifier.swipeToReply(onReply: () -> Unit): Modifier = androidx.compose.runtime.composed {
+    val reply by rememberUpdatedState(onReply)
+    var drag by remember { mutableStateOf(0f) }
+    this.graphicsLayer { translationX = drag }.pointerInput(Unit) {
+        detectHorizontalDragGestures(
+            onDragEnd = { if (kotlin.math.abs(drag) > 70.dp.toPx()) reply(); drag = 0f },
+            onDragCancel = { drag = 0f },
+        ) { change, amount -> change.consume(); drag = (drag + amount).coerceIn(-100.dp.toPx(), 100.dp.toPx()) }
     }
 }

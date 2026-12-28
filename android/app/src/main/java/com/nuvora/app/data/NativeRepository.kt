@@ -194,6 +194,7 @@ class NativeRepository(
             envelopeJson = gson.toJson(envelope),
         )
         dao.saveMessage(message)
+        applyControl(account.id, trimmed)
         return try {
             api.sendEncrypted(authorization, QueuedMessage(messageId, recipientId, envelope))
             dao.updateStatus(account.id, messageId, "sent")
@@ -242,6 +243,7 @@ class NativeRepository(
                 conversationType = "group",
             ),
         )
+        applyControl(account.id, trimmed)
         return try {
             api.sendEncryptedGroupMessage(authorization, groupId, queued)
             dao.updateStatus(account.id, messageId, "sent")
@@ -250,6 +252,16 @@ class NativeRepository(
             if (error is HttpException && error.code() !in 500..599) throw error
             "Saved on this device. It will retry when the connection returns."
         }
+    }
+
+    private suspend fun applyControl(senderId: String, text: String) {
+        val parts = text.split(":", limit = 3)
+        val replacement = when {
+            parts[0] == "nvdel" && parts.size >= 2 -> "🚫 This message was deleted"
+            parts[0] == "nvedit" && parts.size == 3 -> parts[2] + "  (edited)"
+            else -> return
+        }
+        dao.replaceBody(account.id, parts[1], senderId, crypto.protectLocal(replacement))
     }
 
     /** Returns how many messages arrived. */
@@ -285,8 +297,9 @@ class NativeRepository(
                         conversationType = pending.conversationType,
                     ),
                 )
+                applyControl(pending.senderId, body)
                 api.markDelivered(authorization, pending.id)
-                if (!body.startsWith("nvreact:")) received++
+                if (!body.startsWith("nv") || body.startsWith("nvfile:")) received++
             } catch (error: HttpException) {
                 if (error.code() in listOf(401, 403)) throw error
             }
@@ -477,6 +490,7 @@ class NativeRepository(
                 conversationType = type,
             ),
         )
+        applyControl(account.id, trimmed)
         return try {
             if (type == "channel") {
                 api.sendEncryptedChannelMessage(authorization, conversationId, queued)

@@ -42,7 +42,7 @@
           <div><p class="eyebrow">NUVORA CONTROL ROOM</p><h1>Community overview</h1></div>
           <button id="admin-logout" class="button quiet" type="button">Lock dashboard</button>
         </div>
-        <div class="admin-disclosure"><strong>Message access:</strong> this app does not use end-to-end encryption. Authenticated admins can read stored messages. Keep the phone, email, and admin key private.</div>
+        <div class="admin-disclosure"><strong>Message access:</strong> messages from the Android app are end-to-end encrypted and cannot be read here. Older web messages are stored on the server. Keep the phone, email, and admin key private.</div>
         <div class="admin-columns">
           <section class="admin-panel">
             <div class="admin-panel-heading"><div><h2>People</h2><p>Recently active NUVORA accounts</p></div><span id="admin-user-count" class="count-pill">0</span></div>
@@ -66,6 +66,11 @@
             <span id="reset-request-count" class="count-pill">0</span>
           </div>
           <div id="reset-requests" class="admin-reports"></div>
+        </section>
+        <section class="admin-panel admin-reports-panel">
+          <div class="admin-panel-heading"><div><h2>Problem reports</h2><p>Sent from the app</p></div><span id="support-count" class="count-pill">0</span></div>
+          <div class="support-scroll"><table class="support-table"><thead><tr><th>User</th><th>Type</th><th>Problem</th><th>Status</th><th>Reply</th><th></th></tr></thead><tbody id="support-rows"></tbody></table></div>
+          <button id="support-refresh" class="button quiet" type="button">Load reports</button>
         </section>
         <p id="admin-error" class="error-message" role="alert"></p>
       </section>

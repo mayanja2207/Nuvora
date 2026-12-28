@@ -18,6 +18,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.pointerInput
 import kotlinx.coroutines.*
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -35,7 +38,9 @@ private const val MAX_BYTES = 10 * 1024 * 1024
 private val client = OkHttpClient.Builder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
 
 fun fileLabel(text: String): String =
-    if (text.contains(REACT_PREFIX)) "Reacted " + text.substringAfterLast(":")
+    if (text.contains("nvdel:")) "Message deleted"
+    else if (text.contains("nvedit:")) "Edited a message"
+    else if (text.contains(REACT_PREFIX)) "Reacted " + text.substringAfterLast(":")
     else if (!text.contains(FILE_PREFIX)) text
     else runCatching { "📎 " + JSONObject(text.substringAfter(FILE_PREFIX)).getString("name") }.getOrDefault("📎 File")
 
@@ -135,9 +140,32 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (recorder != null) {
                 Text("● %d:%02d".format(seconds / 60, seconds % 60), color = Color(0xFFFF6B6B))
-                TextButton(onClick = { recorder?.release(); recorder = null; file.delete() }) { Text("✕") }
+                Text("  ‹ slide to cancel  ", color = Color(0xFFA6B5D8), fontSize = 11.sp)
             }
-            TextButton(onClick = { toggle() }, enabled = enabled && status == null) { Text(if (recorder == null) "🎤" else "➤", fontSize = 22.sp) }
+            Box(
+                Modifier.size(if (recorder == null) 48.dp else 64.dp)
+                    .background(if (recorder == null) Color(0xFF7C3AED) else Color(0xFFE5484D), androidx.compose.foundation.shape.CircleShape)
+                    .pointerInput(enabled, peerId) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            if (!enabled || status != null) return@awaitEachGesture
+                            val started = System.currentTimeMillis()
+                            toggle()
+                            var cancelled = false
+                            while (true) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (change.position.x - down.position.x < -80.dp.toPx()) cancelled = true
+                                change.consume()
+                                if (!change.pressed || cancelled) break
+                            }
+                            if (cancelled || System.currentTimeMillis() - started < 700) {
+                                recorder?.release(); recorder = null; file.delete()
+                                if (!cancelled) Toast.makeText(context, "Hold to record, release to send", Toast.LENGTH_SHORT).show()
+                            } else if (recorder != null) toggle()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Text("🎙", fontSize = 22.sp) }
         }
     }
 }
@@ -276,6 +304,15 @@ fun FileBubble(token: String, text: String, outgoing: Boolean) {
     val voice = info.optString("name").startsWith("voice-")
     var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { player?.release() } }
+    var position by remember { mutableStateOf(0) }
+    var duration by remember { mutableStateOf(0) }
+    LaunchedEffect(player) {
+        while (player != null) {
+            runCatching { position = player!!.currentPosition; duration = player!!.duration }
+            delay(200)
+        }
+        position = 0
+    }
     fun play() {
         if (player != null) { player?.release(); player = null; return }
         scope.launch {
@@ -314,6 +351,11 @@ fun FileBubble(token: String, text: String, outgoing: Boolean) {
             status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 11.sp) }
             val extension = info.optString("name").substringAfterLast('.').lowercase()
             if (extension in setOf("jpg", "jpeg", "png", "webp")) PhotoPreview(token, info)
+            if (voice) LinearProgressIndicator(
+                progress = if (duration > 0) position.toFloat() / duration else 0f,
+                modifier = Modifier.width(220.dp).padding(top = 8.dp), color = Color(0xFF29D3FF),
+            )
+            if (voice && duration > 0) Text("%d:%02d / %d:%02d".format(position / 60000, position / 1000 % 60, duration / 60000, duration / 1000 % 60), color = Color.White, fontSize = 11.sp)
             if (voice) TextButton(onClick = { play() }) { Text(if (player == null) "▶ Play" else "⏹ Stop", color = Color.White) }
             else if (!outgoing) TextButton(onClick = { save.launch(info.optString("name")) }) { Text("⬇ Download", color = Color.White) }
         }

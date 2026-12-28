@@ -398,3 +398,49 @@ premiumButton.type = "button";
 premiumButton.textContent = "Manage premium";
 premiumButton.addEventListener("click", togglePremium);
 document.querySelector("#admin-error").after(premiumButton);
+
+async function loadSupport() {
+  const rows = document.querySelector("#support-rows");
+  try {
+    const reports = await adminApi("/api/admin/support");
+    document.querySelector("#support-count").textContent = reports.length;
+    rows.replaceChildren(...reports.map((report) => {
+      const row = document.createElement("tr");
+      const cell = (content) => { const td = document.createElement("td"); td.append(content); row.append(td); };
+      const status = document.createElement("select");
+      for (const value of ["New", "In Progress", "Resolved"]) status.add(new Option(value, value, false, value === report.status));
+      const reply = document.createElement("input");
+      reply.value = report.reply || "";
+      const save = document.createElement("button");
+      save.textContent = "Save";
+      save.addEventListener("click", async () => {
+        try {
+          await adminApi(`/api/admin/support/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: status.value, reply: reply.value }) });
+          save.textContent = "Saved";
+        } catch (error) {
+          save.textContent = error.message;
+        }
+      });
+      cell(`@${report.username}`); cell(report.category); cell(report.body); cell(status); cell(reply); cell(save);
+      return row;
+    }));
+  } catch (error) {
+    document.querySelector("#admin-error").textContent = error.message;
+  }
+}
+document.querySelector("#support-refresh").addEventListener("click", loadSupport);
+
+const auditButton = document.createElement("button");
+auditButton.type = "button";
+auditButton.textContent = "Show audit log";
+const auditList = document.createElement("pre");
+auditList.style.whiteSpace = "pre-wrap";
+auditButton.addEventListener("click", async () => {
+  try {
+    const entries = await adminApi("/api/admin/audit");
+    auditList.textContent = entries.map((e) => `${new Date(e.created_at).toLocaleString()}  ${e.action}  (${e.status})`).join("\n") || "No actions yet.";
+  } catch (error) {
+    auditList.textContent = error.message;
+  }
+});
+document.querySelector("#admin-error").after(auditButton, auditList);

@@ -65,6 +65,9 @@ interface NativeDao {
     @Query("DELETE FROM native_messages WHERE accountId = :accountId AND id = :id")
     suspend fun deleteMessage(accountId: String, id: String)
 
+    @Query("UPDATE native_messages SET bodyCiphertext = :body WHERE accountId = :accountId AND id = :id AND senderId = :senderId")
+    suspend fun replaceBody(accountId: String, id: String, senderId: String, body: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveMessage(message: NativeMessageEntity)
 
