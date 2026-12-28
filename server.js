@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
+import { push } from "./push.js";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -80,6 +81,23 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: "16mb" }));
 app.use("/api", appOnlyApiMiddleware);
+// After a message or call is accepted, wake the recipients' phones.
+app.use("/api/native", (req, res, next) => {
+  if (req.method === "POST") {
+    const path = req.path;
+    res.on("finish", () => {
+      if (res.statusCode >= 300 || !req.user) return;
+      let ids = [];
+      if (path === "/calls") ids = [req.body?.calleeId];
+      else if (/\/messages$/.test(path) || path === "/messages") {
+        ids = req.body?.envelopes?.map((entry) => entry.recipientId) ?? [req.body?.recipientId];
+      }
+      push(pool, ids.filter(validUserId), path === "/calls" ? "call" : "message")
+        .catch((error) => console.error("Push failed:", error.message));
+    });
+  }
+  next();
+});
 // Audit trail: every change attempted through the admin API.
 app.use("/api/admin", (req, res, next) => {
   if (req.method !== "GET") {
@@ -1351,6 +1369,19 @@ app.all("/api/native/manage/:kind/:id", requireUser, async (req, res, next) => {
       state = await manageState(kind, id, req.user.id);
     }
     res.json(state);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/push-token", requireUser, async (req, res, next) => {
+  const token = String(req.body?.token || "");
+  if (token.length < 20 || token.length > 4096) return res.status(400).json({ error: "Invalid device token." });
+  try {
+    await pool.query(
+      `INSERT INTO push_tokens (token, user_id) VALUES ($1, $2)
+       ON CONFLICT (token) DO UPDATE SET user_id = EXCLUDED.user_id`, [token, req.user.id]);
+    res.json({});
   } catch (error) {
     next(error);
   }

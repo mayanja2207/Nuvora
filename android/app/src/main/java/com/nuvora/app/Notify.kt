@@ -9,10 +9,14 @@ import android.os.Build
 
 /** Alerts while NUVORA is still running in the background. Message text is never shown. */
 object Notify {
-    var foreground = true
+    var foreground = false
 
     fun newMessages(context: Context, count: Int) {
-        if (foreground || count <= 0) return
+        if (count > 0) show(context, if (count == 1) "New message" else "$count new messages")
+    }
+
+    fun show(context: Context, text: String) {
+        if (foreground) return
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val builder = if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel("messages", "Messages", NotificationManager.IMPORTANCE_HIGH))
@@ -27,7 +31,7 @@ object Notify {
         )
         runCatching {
             manager.notify(1, builder.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("NUVORA")
-                .setContentText(if (count == 1) "New message" else "$count new messages")
+                .setContentText(text)
                 .setContentIntent(open).setAutoCancel(true).build())
         }
     }

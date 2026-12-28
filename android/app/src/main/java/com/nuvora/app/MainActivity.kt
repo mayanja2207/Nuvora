@@ -702,6 +702,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         syncJob?.cancel()
         messageObserver?.cancel()
         WorkManager.getInstance(context).cancelUniqueWork("nuvora-background-sync")
+        com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken()
         val result = runCatching { auth.logout(token) }
         repository = null
         activeConversation = null
@@ -963,7 +964,7 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
     val state by viewModel.state.collectAsState()
     val nav = rememberNavController()
     val context = LocalContext.current
-    state.session?.let { CallHost(it.token) }
+    state.session?.let { CallHost(it.token); PushRegistration(it.token) }
     Prefs.hidePresence = !state.privacyVisible
     Privacy.ownPhoto = state.profile?.photoUrl
     val contactsPermission = rememberLauncherForActivityResult(

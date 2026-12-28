@@ -1,0 +1,6 @@
+<resources>
+    <string name="google_app_id" translatable="false">1:360850763229:android:e902e2ee41203f14c7da34</string>
+    <string name="google_api_key" translatable="false">AIzaSyCBGTYUCAfqUyxZcjXkQ5ps2nIuPdUiCm4</string>
+    <string name="gcm_defaultSenderId" translatable="false">360850763229</string>
+    <string name="project_id" translatable="false">nuvora-59c7d</string>
+</resources>
