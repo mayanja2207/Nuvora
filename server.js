@@ -1155,11 +1155,18 @@ app.post("/api/native/calls", requireUser, (req, res) => {
   res.json({ id });
 });
 
-app.get("/api/native/calls/incoming", requireUser, (req, res) => {
+app.get("/api/native/calls/incoming", requireUser, async (req, res) => {
   liveCall();
   for (const [id, call] of calls) {
     if (call.to === String(req.user.id) && !call.answer && !call.ended) {
-      return res.json({ id, name: call.name, from: call.from, offer: call.offer });
+      let photo = "";
+      try {
+        const { rows } = await pool.query("SELECT profile_photo_type, profile_photo_base64 FROM users WHERE id = $1", [call.from]);
+        if (rows[0]) photo = mediaDataUrl(rows[0].profile_photo_type, rows[0].profile_photo_base64) || "";
+      } catch (error) {
+        console.error("Caller photo unavailable:", error.message);
+      }
+      return res.json({ id, name: call.name, from: call.from, offer: call.offer, photo });
     }
   }
   res.json({});
@@ -1212,7 +1219,9 @@ app.post("/api/native/files", requireUser, express.raw({ type: "application/octe
 app.get("/api/native/files/:id", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
-      "SELECT data FROM native_files WHERE id = $1 AND (owner_id = $2 OR recipient_id = $2)",
+      `SELECT f.data FROM native_files f WHERE f.id = $1 AND (f.owner_id = $2 OR f.recipient_id = $2
+         OR EXISTS (SELECT 1 FROM group_members g WHERE g.group_id::text = f.recipient_id AND g.user_id::text = $2)
+         OR EXISTS (SELECT 1 FROM channel_subscriptions c WHERE c.channel_id::text = f.recipient_id AND c.user_id::text = $2))`,
       [req.params.id, String(req.user.id)],
     );
     if (!rows[0]) return res.status(404).json({ error: "File not found." });

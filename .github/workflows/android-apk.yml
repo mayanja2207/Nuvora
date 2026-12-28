@@ -57,6 +57,26 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Use the permanent signing key
+        env:
+          KEY_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          if [[ -z "$KEY_BASE64" ]]; then
+            echo "::warning::No signing secrets. This APK cannot update an installed copy."
+            exit 0
+          fi
+          echo "$KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/nuvora.jks"
+          {
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/nuvora.jks"
+            echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
+            echo "ANDROID_KEYSTORE_PASSWORD=$STORE_PASSWORD"
+            echo "ANDROID_KEY_PASSWORD=$KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+
       - name: Build native NUVORA debug APK
         working-directory: android
         run: gradle --no-daemon --stacktrace assembleDebug

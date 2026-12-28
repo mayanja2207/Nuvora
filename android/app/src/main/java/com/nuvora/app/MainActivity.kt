@@ -2076,8 +2076,8 @@ private fun ConversationScreen(
                     Text(contact?.nickname ?: "Conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
                 }
-                HeaderIcon(R.drawable.ic_nav_calls, "Voice call") { contact?.let { CallRequest.video = false; CallRequest.target = it.id to it.nickname } }
-                HeaderIcon(R.drawable.ic_video, "Video call") { contact?.let { CallRequest.video = true; CallRequest.target = it.id to it.nickname } }
+                HeaderIcon(R.drawable.ic_nav_calls, "Voice call") { contact?.let { CallRequest.video = false; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
+                HeaderIcon(R.drawable.ic_video, "Video call") { contact?.let { CallRequest.video = true; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
                 Box {
                     TextButton(onClick = { chatMenu = true }) { Text("⋮", color = IceWhite, fontSize = 22.sp) }
                     androidx.compose.material3.DropdownMenu(expanded = chatMenu, onDismissRequest = { chatMenu = false }) {
@@ -2124,7 +2124,11 @@ private fun ConversationScreen(
                 ) {
                     items(state.messages.filter { !isControl(it.text) && fileLabel(it.text).contains(find, ignoreCase = true) }, key = { it.id }) { message ->
                         Column {
-                        if (message.text.startsWith(FILE_PREFIX)) FileBubble(state.session?.token.orEmpty(), message.text, message.outgoing)
+                        if (message.text.startsWith(FILE_PREFIX)) FileBubble(
+                            state.session?.token.orEmpty(), message.text, message.outgoing,
+                            if (message.outgoing) state.profile?.nickname.orEmpty() else contact?.nickname.orEmpty(),
+                            if (message.outgoing) state.profile?.photoUrl else contact?.photoUrl,
+                        )
                         else Box(Modifier.swipeToReply { replyTo = message.text.substringAfterLast("\n").take(60) }.combinedClickable(onClick = {}, onLongClick = { selected = message })) {
                             MessageBubble(message)
                         }
@@ -2268,7 +2272,14 @@ private fun GroupConversationScreen(
                     items(state.messages.filter { !isControl(it.text) }, key = { it.id }) { message ->
                         Box(Modifier.swipeToReply { replyTo = fileLabel(message.text).substringAfterLast("\n").take(60) }
                             .combinedClickable(onClick = {}, onLongClick = { selected = message })) {
-                            MessageBubble(message.copy(text = fileLabel(message.text)))
+                            if (message.text.startsWith(FILE_PREFIX)) {
+                                val sender = state.groupParticipants.find { it.id == message.senderId }
+                                FileBubble(
+                                    state.session?.token.orEmpty(), message.text, message.outgoing,
+                                    if (message.outgoing) state.profile?.nickname.orEmpty() else sender?.nickname.orEmpty(),
+                                    if (message.outgoing) state.profile?.photoUrl else sender?.photoUrl,
+                                )
+                            } else MessageBubble(message.copy(text = fileLabel(message.text)))
                         }
                     }
                 }
@@ -2283,6 +2294,7 @@ private fun GroupConversationScreen(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                AttachButton(state.session?.token.orEmpty(), state.activeChannel?.id ?: state.activeGroup?.id.orEmpty(), canSend, onSend)
                 OutlinedTextField(
                     value = text,
                     onValueChange = { if (it.length <= 2000) text = it },
@@ -2302,8 +2314,8 @@ private fun GroupConversationScreen(
                     colors = fieldColors(),
                     maxLines = 4,
                 )
-                Spacer(Modifier.width(8.dp))
-                Button(
+                if (text.isBlank()) VoiceButton(state.session?.token.orEmpty(), state.activeChannel?.id ?: state.activeGroup?.id.orEmpty(), canSend, onSend)
+                if (text.isNotBlank()) Button(
                     onClick = {
                         val outgoing = text
                         if (outgoing.isNotBlank()) {

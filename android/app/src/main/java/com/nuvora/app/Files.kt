@@ -94,7 +94,18 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     DisposableEffect(Unit) { onDispose { recorder?.release(); file.delete() } }
     var seconds by remember { mutableStateOf(0) }
-    LaunchedEffect(recorder) { seconds = 0; while (recorder != null) { delay(1000); seconds++ } }
+    val samples = remember { mutableListOf<Int>() }
+    LaunchedEffect(recorder) {
+        var ticks = 0
+        seconds = 0
+        if (recorder != null) samples.clear()
+        while (recorder != null) {
+            delay(100)
+            runCatching { samples.add(recorder!!.maxAmplitude) }
+            ticks++
+            seconds = ticks / 10
+        }
+    }
     fun toggle() {
         val active = recorder
         if (active == null) {
@@ -123,7 +134,11 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
         scope.launch {
             try {
                 val message = withContext(Dispatchers.IO) {
-                    uploadEncrypted(token, peerId, "voice-${System.currentTimeMillis()}.m4a", file.readBytes()) { status = it }
+                    val sent = uploadEncrypted(token, peerId, "voice-${System.currentTimeMillis()}.m4a", file.readBytes()) { status = it }
+                    // Forty bars are enough to draw the shape of the recording.
+                    val loudest = (samples.maxOrNull() ?: 1).coerceAtLeast(1)
+                    val levels = if (samples.isEmpty()) emptyList() else List(40) { samples[it * samples.size / 40] * 100 / loudest }
+                    FILE_PREFIX + JSONObject(sent.removePrefix(FILE_PREFIX)).put("wave", org.json.JSONArray(levels)).toString()
                 }
                 onSend(message)
             } catch (e: CancellationException) {
@@ -170,7 +185,7 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     }
 }
 
-private suspend fun fetchDecrypted(token: String, info: JSONObject): ByteArray = withContext(Dispatchers.IO) {
+internal suspend fun fetchDecrypted(token: String, info: JSONObject): ByteArray = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/files/" + info.getString("id"))
         .header("Authorization", "Bearer $token").build()
     val data = client.newCall(request).execute().use { check(it.isSuccessful); it.body!!.bytes() }
@@ -180,38 +195,6 @@ private suspend fun fetchDecrypted(token: String, info: JSONObject): ByteArray =
         GCMParameterSpec(128, Base64.decode(info.getString("iv"), Base64.NO_WRAP)),
     )
     cipher.doFinal(data)
-}
-
-/** Loads a photo only when tapped, to save data. */
-@Composable
-private fun PhotoPreview(token: String, info: JSONObject) {
-    val scope = rememberCoroutineScope()
-    var photo by remember(info.optString("id")) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    var label by remember { mutableStateOf("🖼 View photo") }
-    val shown = photo
-    if (shown != null) {
-        androidx.compose.foundation.Image(shown, contentDescription = "Photo", modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp))
-    } else TextButton(enabled = label != "Loading…", onClick = {
-        label = "Loading…"
-        scope.launch {
-            try {
-                val bytes = fetchDecrypted(token, info)
-                photo = withContext(Dispatchers.Default) {
-                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                    var sample = 1
-                    while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 1280) sample *= 2
-                    android.graphics.BitmapFactory.decodeByteArray(
-                        bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample },
-                    )!!.asImageBitmap()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                label = "Couldn't load. Tap to retry."
-            }
-        }
-    }) { Text(label, color = Color.White) }
 }
 
 /** Paperclip button. The file is encrypted on the phone; its key travels inside the encrypted message. */
@@ -258,7 +241,7 @@ fun AttachButton(token: String, peerId: String, enabled: Boolean, onSend: (Strin
 }
 
 @Composable
-fun FileBubble(token: String, text: String, outgoing: Boolean) {
+fun FileBubble(token: String, text: String, outgoing: Boolean, senderName: String = "", senderPhoto: String? = null) {
     val info = remember(text) { runCatching { JSONObject(text.removePrefix(FILE_PREFIX)) }.getOrNull() } ?: return
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -301,7 +284,9 @@ fun FileBubble(token: String, text: String, outgoing: Boolean) {
             }
         }
     }
-    val voice = info.optString("name").startsWith("voice-")
+    val name = info.optString("name")
+    val voice = name.startsWith("voice-")
+    val extension = name.substringAfterLast('.').lowercase()
     var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { player?.release() } }
     var position by remember { mutableStateOf(0) }
@@ -344,20 +329,28 @@ fun FileBubble(token: String, text: String, outgoing: Boolean) {
             }
         }
     }
+    val wave = remember(text) {
+        val list = info.optJSONArray("wave")
+        if (list == null) emptyList() else (0 until list.length()).map { list.optInt(it) }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = if (outgoing) Arrangement.End else Arrangement.Start) {
-        Column(Modifier.widthIn(max = 300.dp).background(Color(0xFF3B2A8C), RoundedCornerShape(16.dp)).padding(12.dp)) {
-            Text(if (voice) "🎤 Voice note" else "📎 " + info.optString("name"), color = Color.White)
-            Text("${info.optLong("size") / 1024} KB", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+        Column(Modifier.width(290.dp).background(if (outgoing) Color(0xFF4A2BC4) else Color(0xFF17204F), RoundedCornerShape(16.dp)).padding(10.dp)) {
+            if (voice) Row(verticalAlignment = Alignment.CenterVertically) {
+                FacePhoto(senderName, senderPhoto, 44)
+                TextButton(onClick = { play() }) { Text(if (player == null) "▶" else "⏸", color = Color.White, fontSize = 22.sp) }
+                Column(Modifier.weight(1f)) {
+                    Waveform(wave, if (duration > 0) position.toFloat() / duration else 0f, Modifier.fillMaxWidth().height(34.dp))
+                    val time = if (player != null) position else 0
+                    Text("%d:%02d".format(time / 60000, time / 1000 % 60), color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                }
+            } else {
+                if (extension in IMAGE_TYPES) MediaPreview(token, info, false)
+                if (extension in VIDEO_TYPES) MediaPreview(token, info, true)
+                Text(name, color = Color.White, maxLines = 1)
+                Text("${info.optLong("size") / 1024} KB", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                if (!outgoing) TextButton(onClick = { save.launch(name) }) { Text("⬇ Save to phone", color = Color.White) }
+            }
             status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 11.sp) }
-            val extension = info.optString("name").substringAfterLast('.').lowercase()
-            if (extension in setOf("jpg", "jpeg", "png", "webp")) PhotoPreview(token, info)
-            if (voice) LinearProgressIndicator(
-                progress = { if (duration > 0) position.toFloat() / duration else 0f },
-                modifier = Modifier.width(220.dp).padding(top = 8.dp), color = Color(0xFF29D3FF),
-            )
-            if (voice && duration > 0) Text("%d:%02d / %d:%02d".format(position / 60000, position / 1000 % 60, duration / 60000, duration / 1000 % 60), color = Color.White, fontSize = 11.sp)
-            if (voice) TextButton(onClick = { play() }) { Text(if (player == null) "▶ Play" else "⏹ Stop", color = Color.White) }
-            else if (!outgoing) TextButton(onClick = { save.launch(info.optString("name")) }) { Text("⬇ Download", color = Color.White) }
         }
     }
 }

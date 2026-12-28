@@ -32,10 +32,11 @@ import org.webrtc.audio.JavaAudioDeviceModule
 /** Set by a chat's call button. */
 object CallRequest {
     var video = false
+    var photo: String? = null
     var target by mutableStateOf<Pair<String, String>?>(null)
 }
 
-private data class Call(val id: String, val name: String, val peerId: String, val offer: String?, val incoming: Boolean, val video: Boolean)
+private data class Call(val id: String, val name: String, val peerId: String, val offer: String?, val incoming: Boolean, val video: Boolean, val photo: String?)
 
 private val http = OkHttpClient()
 
@@ -191,7 +192,7 @@ fun CallHost(token: String) {
         val target = CallRequest.target ?: return@LaunchedEffect
         CallRequest.target = null
         if (call == null) {
-            call = Call("", target.second, target.first, null, false, CallRequest.video)
+            call = Call("", target.second, target.first, null, false, CallRequest.video, CallRequest.photo)
             muted = false; loud = CallRequest.video
             status = "Calling…"
             start()
@@ -205,7 +206,7 @@ fun CallHost(token: String) {
                     val video = offer.contains("m=video")
                     status = if (video) "Incoming video call" else "Incoming voice call"
                     muted = false; loud = video
-                    call = Call(it.getString("id"), it.getString("name"), it.optString("from"), offer, true, video)
+                    call = Call(it.getString("id"), it.getString("name"), it.optString("from"), offer, true, video, it.optString("photo"))
                 }
             }
             delay(3000)
@@ -276,6 +277,10 @@ fun CallHost(token: String) {
                 Modifier.align(if (remote != null) Alignment.BottomCenter else Alignment.Center).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                if (remote == null) {
+                    FacePhoto(current.name, current.photo, 160)
+                    Spacer(Modifier.height(20.dp))
+                }
                 Text(current.name, color = Color.White, fontSize = 30.sp)
                 Spacer(Modifier.height(10.dp))
                 Text(status, color = Color(0xFFA6B5D8))
@@ -333,7 +338,7 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
                 }
                 if (peer.isNotEmpty()) {
                     TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("Chat") }
-                    androidx.compose.material3.IconButton(onClick = { CallRequest.video = false; CallRequest.target = peer to entry.getString("name") }) {
+                    androidx.compose.material3.IconButton(onClick = { CallRequest.video = false; CallRequest.photo = null; CallRequest.target = peer to entry.getString("name") }) {
                         Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_nav_calls), contentDescription = "Call", tint = Color(0xFF2EE66B))
                     }
                 }
