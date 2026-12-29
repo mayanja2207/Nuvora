@@ -260,7 +260,10 @@ fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (Stri
 }
 
 /** Read receipt switch, plus whether this account is premium. */
-object Membership { var premium by mutableStateOf(false) }
+object Membership {
+    var premium by mutableStateOf(false)
+    var tier by mutableStateOf("free")
+}
 
 @Composable
 fun ReceiptSwitch(token: String) {
@@ -268,7 +271,7 @@ fun ReceiptSwitch(token: String) {
     val scope = rememberCoroutineScope()
     var on by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(token) {
-        runCatching { JSONObject(call(token, "privacy")) }.onSuccess { on = it.getBoolean("readReceipts"); Membership.premium = it.getBoolean("premium") }
+        runCatching { JSONObject(call(token, "privacy")) }.onSuccess { on = it.getBoolean("readReceipts"); Membership.premium = it.getBoolean("premium"); Membership.tier = it.optString("tier", "free") }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Read receipts", color = Ink, modifier = Modifier.weight(1f))

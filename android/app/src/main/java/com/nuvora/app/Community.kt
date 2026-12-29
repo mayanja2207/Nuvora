@@ -153,24 +153,117 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
     }
 }
 
+private class Plan(
+    val key: String, val name: String, val price: String, val colour: Color, val picture: Int,
+    val perks: List<Pair<String, String>>,
+)
+
+private val plans = listOf(
+    Plan("free", "Premium", "Free for everyone", Color(0xFF29D3FF), R.drawable.nuvora_logo, listOf(
+        "Private messages" to "End-to-end encrypted chats and groups, with replies, reactions, editing and delete for everyone",
+        "Voice notes and media" to "Voice notes, photos, videos and files up to 10 MB",
+        "Calls" to "Voice and video calls, and group voice calls for up to 4",
+        "Spaces" to "Groups, channels and communities",
+        "Status" to "24-hour updates with photos and videos",
+        "Privacy" to "App lock, blocking and disappearing messages",
+    )),
+    Plan("elite", "ELITE Members", "$5 a month", Color(0xFFFFC83D), R.drawable.art_premium, listOf(
+        "Gold crown badge" to "People you chat with see it under your name",
+        "Private viewing" to "Hide read receipts and last seen, and still see others'",
+        "ELITE wallpapers" to "Three exclusive chat colours",
+        "Everything in Premium" to "All the free features",
+    )),
+    Plan("grand", "Grand Access", "$10 a month", Color(0xFFB98CFF), R.drawable.art_splash, listOf(
+        "Everything in ELITE" to "With your own Grand Access badge",
+        "Animated profile and stickers" to "Coming soon, not available yet",
+        "Chat folders and early features" to "Coming soon, not available yet",
+    )),
+    Plan("sponsor", "Grand Sponsor", "$100 a year", Color(0xFF2EE66B), R.drawable.art_premium, listOf(
+        "Everything in Grand Access" to "With a Sponsor badge",
+        "Support NUVORA" to "Your payment helps keep the service running",
+    )),
+)
+
 @Composable
-fun PremiumDialog(onClose: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text("NUVORA ELITE ACCESS") },
-        text = {
-            Column {
-                androidx.compose.foundation.Image(
-                    androidx.compose.ui.res.painterResource(R.drawable.art_premium), contentDescription = "Premium badge",
-                    modifier = Modifier.fillMaxWidth().height(160.dp),
-                )
-                Text("Every NUVORA user is Premium, free of charge.")
-                Text(if (Membership.premium) "You have joined ELITE ACCESS." else "ELITE ACCESS costs UGX 15,000 a month.")
-                Spacer(Modifier.height(8.dp))
-                Text("✓ Hide your read receipts and last seen, and still see others'.")
-                if (!Membership.premium) Text("To join, send a message with Report a problem in Settings.", fontSize = 12.sp)
+fun PremiumDialog(token: String, onClose: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf<Plan?>(null) }
+    var confirm by remember { mutableStateOf<Plan?>(null) }
+    var result by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onClose) {
+        Surface(color = Color(0xFF0B1030)) {
+            Column(Modifier.heightIn(max = 640.dp).verticalScroll(rememberScrollState()).padding(16.dp)) {
+                val plan = open
+                if (plan == null) {
+                    Text("Choose a plan", color = Color.White, fontSize = 22.sp)
+                    plans.forEach { item ->
+                        Button(
+                            onClick = { open = item; result = "" },
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp).height(64.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = item.colour, contentColor = Color(0xFF030624)),
+                        ) { Text(item.name + "  ·  " + item.price + if (Membership.tier == item.key) "  ✓" else "", fontSize = 16.sp) }
+                    }
+                    TextButton(onClick = onClose) { Text("Close") }
+                } else {
+                    TextButton(onClick = { open = null }) { Text("‹ All plans") }
+                    androidx.compose.foundation.Image(
+                        androidx.compose.ui.res.painterResource(plan.picture), contentDescription = plan.name,
+                        modifier = Modifier.fillMaxWidth().height(190.dp),
+                    )
+                    Text(plan.name, color = plan.colour, fontSize = 24.sp)
+                    Text(plan.price, color = Color.White)
+                    plan.perks.forEach { (title, detail) ->
+                        Column(Modifier.padding(top = 10.dp)) {
+                            Text("✦ $title", color = Color(0xFFEAF0FF), fontSize = 16.sp)
+                            Text(detail, color = Color(0xFFA6B5D8), fontSize = 13.sp)
+                        }
+                    }
+                    if (plan.key != "free" && Membership.tier != plan.key) {
+                        Button(onClick = { confirm = plan }, modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) { Text("Upgrade") }
+                    }
+                    if (result.isNotEmpty()) Text(result, color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 10.dp))
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-    )
+        }
+    }
+    confirm?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { confirm = null },
+            title = { Text("Are you ready to upgrade?") },
+            text = { Text("${plan.name}, ${plan.price}. Your request goes to the administrator for approval. NUVORA Assistant will tell you how to pay.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = null
+                    scope.launch {
+                        result = try {
+                            assistantCall(token, "plan-request", JSONObject().put("tier", plan.key))
+                            "Request sent for approval. Watch NUVORA Assistant."
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            e.message ?: "Couldn't send. Try again."
+                        }
+                    }
+                }) { Text("Yes") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Not yet") } },
+        )
+    }
+}
+
+/** The badge of a paying member, shown under their name. */
+@Composable
+fun TierBadge(token: String, userId: String) {
+    var tier by remember(userId) { mutableStateOf("free") }
+    LaunchedEffect(userId) {
+        if (userId.isNotEmpty()) runCatching {
+            withContext(Dispatchers.IO) {
+                val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/plan/" + userId)
+                    .header("Authorization", "Bearer $token").build()
+                communityClient.newCall(request).execute().use { JSONObject(it.body!!.string()).optString("tier", "free") }
+            }
+        }.onSuccess { tier = it }
+    }
+    val plan = plans.find { it.key == tier && it.key != "free" } ?: return
+    Text("👑 " + plan.name, color = plan.colour, fontSize = 11.sp)
 }

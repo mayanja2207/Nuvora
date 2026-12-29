@@ -23,7 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 
 /** Choices that stay on this phone. */
 object Prefs {
-    private val wallpapers = listOf(Color(0xFF070B24), Color(0xFF000000), Color(0xFF17103A), Color(0xFF06233A))
+    private val wallpapers = listOf(Color(0xFF070B24), Color(0xFF000000), Color(0xFF17103A), Color(0xFF06233A), Color(0xFF2A2005), Color(0xFF250A3A), Color(0xFF042A24))
     var pinned by mutableStateOf(emptySet<String>())
         private set
     var wallpaperIndex by mutableStateOf(0)
@@ -63,12 +63,19 @@ object Prefs {
             androidx.compose.material3.Switch(checked = bigText, onCheckedChange = { setBig(context, it) })
         }
         Text("Chat wallpaper", color = Color(0xFFEAF0FF))
-        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             wallpapers.forEachIndexed { index, color ->
                 Box(
-                    Modifier.size(40.dp).clip(CircleShape).background(color)
+                    Modifier.size(34.dp).clip(CircleShape).background(color)
                         .border(2.dp, if (index == wallpaperIndex) Color(0xFF2F9BFF) else Color(0xFF33406E), CircleShape)
-                        .clickable { wallpaperIndex = index; store(context).edit().putInt("wallpaper", index).apply() },
+                        .clickable {
+                            if (index >= 4 && !Membership.premium) {
+                                android.widget.Toast.makeText(context, "This wallpaper is for ELITE members", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                wallpaperIndex = index
+                                store(context).edit().putInt("wallpaper", index).apply()
+                            }
+                        },
                 )
             }
         }

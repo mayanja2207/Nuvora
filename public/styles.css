@@ -298,3 +298,8 @@ button { color: inherit; }
 .support-scroll { overflow-x: auto; }
 .support-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .support-table th, .support-table td { padding: 8px; border-bottom: 1px solid #273066; text-align: left; vertical-align: top; }
+
+.admin-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
+.admin-body .admin-tabs button.active { outline: 2px solid #ffc83d; }
+.admin-body .hidden { display: none !important; }
+.admin-body section.admin-panel input, .admin-body section.admin-panel select { margin: 4px 6px 4px 0; }

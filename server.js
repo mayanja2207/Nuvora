@@ -1312,8 +1312,8 @@ app.get("/api/native/search", requireUser, async (req, res, next) => {
 });
 
 async function privacyOf(userId) {
-  const { rows } = await pool.query("SELECT read_receipts, premium FROM users WHERE id = $1", [userId]);
-  return { readReceipts: rows[0].read_receipts, premium: rows[0].premium };
+  const { rows } = await pool.query("SELECT read_receipts, premium, tier FROM users WHERE id = $1", [userId]);
+  return { readReceipts: rows[0].read_receipts, premium: rows[0].premium, tier: rows[0].tier };
 }
 const handled = (handler) => (req, res, next) => handler(req, res).catch(next);
 
@@ -1688,6 +1688,164 @@ app.post("/api/native/rooms/:groupId/:action", requireUser, async (req, res, nex
     next(error);
   }
 });
+
+// Paid plans. Payments are confirmed by hand, then recorded here by the owner.
+const tiers = ["free", "elite", "grand", "sponsor"];
+const expirePlans = () => pool.query(
+  "UPDATE users SET tier = 'free', premium = FALSE, tier_until = NULL WHERE tier_until < NOW()",
+).catch((error) => console.error("Plan expiry failed:", error.message));
+setInterval(expirePlans, 3600000).unref();
+
+app.get("/api/native/plan/:userId", requireUser, async (req, res, next) => {
+  if (!validUserId(req.params.userId)) return res.status(400).json({ error: "Invalid user." });
+  try {
+    const { rows } = await pool.query("SELECT tier FROM users WHERE id = $1", [req.params.userId]);
+    res.json({ tier: rows[0]?.tier || "free" });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/plans", requireAdmin, async (_req, res, next) => {
+  try {
+    await expirePlans();
+    const { rows } = await pool.query(
+      "SELECT username, nickname, tier, tier_until FROM users WHERE tier <> 'free' ORDER BY tier_until LIMIT 500");
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.patch("/api/admin/plan", requireAdmin, async (req, res, next) => {
+  const username = String(req.body?.username || "").trim().replace(/^@/, "").toLowerCase();
+  const tier = req.body?.tier;
+  const months = Number.parseInt(req.body?.months, 10);
+  if (!username || !tiers.includes(tier) || (tier !== "free" && !(months >= 1 && months <= 36))) {
+    return res.status(400).json({ error: "Enter a username, plan and number of months." });
+  }
+  try {
+    const { rowCount } = await pool.query(
+      `UPDATE users SET tier = $2::varchar, premium = $2::varchar <> 'free',
+         tier_until = CASE WHEN $2::varchar = 'free' THEN NULL ELSE NOW() + make_interval(months => $3::int) END
+       WHERE LOWER(username) = $1`, [username, tier, tier === "free" ? 0 : months]);
+    if (!rowCount) return res.status(404).json({ error: "No user with that username." });
+    res.json({});
+  } catch (error) {
+    next(error);
+  }
+});
+
+// NUVORA Assistant: a support chat between the team and each user. Not end-to-end encrypted.
+const handle = (work) => (req, res, next) => work(req, res).catch(next);
+const assistantText = (value) => String(value || "").trim().slice(0, 2000);
+
+app.get("/api/native/assistant/unread", requireUser, handle(async (req, res) => {
+  const { rows } = await pool.query(
+    "SELECT COUNT(*)::int AS unread FROM assistant_messages WHERE user_id = $1 AND from_admin AND read_at IS NULL", [req.user.id]);
+  res.json(rows[0]);
+}));
+
+app.get("/api/native/assistant", requireUser, handle(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT id::text AS id, from_admin AS "fromAdmin", announcement, body FROM
+       (SELECT * FROM assistant_messages WHERE user_id = $1 ORDER BY id DESC LIMIT 200) recent ORDER BY recent.id`, [req.user.id]);
+  await pool.query("UPDATE assistant_messages SET read_at = NOW() WHERE user_id = $1 AND from_admin AND read_at IS NULL", [req.user.id]);
+  res.json(rows);
+}));
+
+app.post("/api/native/assistant", requireUser, handle(async (req, res) => {
+  const body = assistantText(req.body?.body);
+  if (!body) return res.status(400).json({ error: "Write a message first." });
+  const recent = await pool.query(
+    "SELECT COUNT(*)::int AS n FROM assistant_messages WHERE user_id = $1 AND NOT from_admin AND created_at > NOW() - INTERVAL '1 hour'",
+    [req.user.id]);
+  if (recent.rows[0].n >= 30) return res.status(429).json({ error: "Too many messages. Try again later." });
+  await pool.query("INSERT INTO assistant_messages (user_id, from_admin, body) VALUES ($1, FALSE, $2)", [req.user.id, body]);
+  res.status(201).json({});
+}));
+
+async function tellUser(userId, body) {
+  await pool.query("INSERT INTO assistant_messages (user_id, from_admin, body) VALUES ($1, TRUE, $2)", [userId, body]);
+  push(pool, [userId], "assistant").catch((error) => console.error("Push failed:", error.message));
+}
+
+app.post("/api/native/plan-request", requireUser, handle(async (req, res) => {
+  const tier = req.body?.tier;
+  if (!["elite", "grand", "sponsor"].includes(tier)) return res.status(400).json({ error: "Choose a paid plan." });
+  const open = await pool.query("SELECT 1 FROM plan_requests WHERE user_id = $1 AND status = 'pending'", [req.user.id]);
+  if (open.rows[0]) return res.status(409).json({ error: "You already have a request waiting." });
+  await pool.query("INSERT INTO plan_requests (user_id, tier) VALUES ($1, $2)", [req.user.id, tier]);
+  await tellUser(req.user.id, "We received your upgrade request. We'll send payment instructions here. Please don't pay anyone who contacts you elsewhere.");
+  res.status(201).json({});
+}));
+
+app.get("/api/admin/plan-requests", requireAdmin, handle(async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT r.id::text AS id, r.tier, r.status, r.created_at, u.id AS user_id, u.username
+     FROM plan_requests r JOIN users u ON u.id = r.user_id ORDER BY (r.status = 'pending') DESC, r.id DESC LIMIT 200`);
+  res.json(rows);
+}));
+
+app.patch("/api/admin/plan-requests/:id", requireAdmin, handle(async (req, res) => {
+  if (!/^\d{1,15}$/.test(req.params.id) || typeof req.body?.approve !== "boolean") {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  const { rows } = await pool.query(
+    "UPDATE plan_requests SET status = $2 WHERE id = $1 AND status = 'pending' RETURNING user_id, tier",
+    [req.params.id, req.body.approve ? "approved" : "rejected"]);
+  if (!rows[0]) return res.status(409).json({ error: "That request was already handled." });
+  const { user_id: userId, tier } = rows[0];
+  if (req.body.approve) {
+    await pool.query(
+      "UPDATE users SET tier = $2, premium = TRUE, tier_until = NOW() + make_interval(months => $3::int) WHERE id = $1",
+      [userId, tier, tier === "sponsor" ? 12 : 1]);
+  }
+  await tellUser(userId, req.body.approve
+    ? "Your upgrade is approved and active. Thank you for supporting NUVORA!"
+    : "Your upgrade request wasn't approved. Reply here if you have questions.");
+  res.json({});
+}));
+
+app.get("/api/admin/assistant", requireAdmin, handle(async (_req, res) => {
+  const { rows } = await pool.query(
+    `SELECT u.id, u.username, MAX(m.created_at) AS at,
+            COUNT(*) FILTER (WHERE NOT m.from_admin AND m.read_at IS NULL)::int AS unread
+     FROM assistant_messages m JOIN users u ON u.id = m.user_id
+     GROUP BY u.id HAVING BOOL_OR(NOT m.from_admin)
+     ORDER BY unread DESC, at DESC LIMIT 200`);
+  res.json(rows);
+}));
+
+app.get("/api/admin/assistant/:userId", requireAdmin, handle(async (req, res) => {
+  if (!validUserId(req.params.userId)) return res.status(400).json({ error: "Invalid user." });
+  const { rows } = await pool.query(
+    "SELECT from_admin, body, created_at FROM assistant_messages WHERE user_id = $1 ORDER BY id DESC LIMIT 100", [req.params.userId]);
+  await pool.query("UPDATE assistant_messages SET read_at = NOW() WHERE user_id = $1 AND NOT from_admin AND read_at IS NULL", [req.params.userId]);
+  res.json(rows.reverse());
+}));
+
+app.post("/api/admin/assistant", requireAdmin, handle(async (req, res) => {
+  const body = assistantText(req.body?.body);
+  const username = String(req.body?.username || "").trim().replace(/^@/, "").toLowerCase();
+  const found = await pool.query("SELECT id FROM users WHERE LOWER(username) = $1", [username]);
+  if (!body || !found.rows[0]) return res.status(400).json({ error: "Enter an existing username and a message." });
+  await tellUser(found.rows[0].id, body);
+  res.status(201).json({});
+}));
+
+app.post("/api/admin/broadcast", requireAdmin, handle(async (req, res) => {
+  const body = assistantText(req.body?.body);
+  if (!body) return res.status(400).json({ error: "Write the announcement first." });
+  const { rows } = await pool.query(
+    `INSERT INTO assistant_messages (user_id, from_admin, announcement, body)
+     SELECT id, TRUE, TRUE, $1 FROM users WHERE banned = FALSE RETURNING user_id`, [body]);
+  const ids = rows.map((row) => row.user_id);
+  for (let start = 0; start < ids.length; start += 200) {
+    await push(pool, ids.slice(start, start + 200), "assistant").catch((error) => console.error("Push failed:", error.message));
+  }
+  res.status(201).json({ sent: ids.length });
+}));
 
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {

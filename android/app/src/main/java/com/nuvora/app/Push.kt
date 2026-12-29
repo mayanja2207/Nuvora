@@ -24,6 +24,10 @@ class PushService : FirebaseMessagingService() {
             Notify.ring(applicationContext)
             return
         }
+        if (message.data["type"] == "assistant") {
+            Notify.show(applicationContext, "NUVORA Assistant sent you a message")
+            return
+        }
         // The push holds no text. Fetch and decrypt here, on the phone.
         val text = runCatching {
             kotlinx.coroutines.runBlocking {

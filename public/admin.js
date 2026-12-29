@@ -374,31 +374,6 @@ adminApi("/api/admin/session")
   .then((session) => (session.authenticated ? showDashboard() : showLogin()))
   .catch((error) => showLogin(error.message));
 
-// Grant or remove premium by username.
-async function togglePremium() {
-  const username = window.prompt("Username to grant or remove ELITE access:");
-  if (!username) return;
-  try {
-    const users = await adminApi("/api/admin/users");
-    const user = users.find((item) => item.username?.toLowerCase() === username.trim().toLowerCase());
-    if (!user) throw new Error("No user with that username.");
-    if (!window.confirm(`${user.premium ? "Remove ELITE from" : "Give ELITE to"} @${user.username}?`)) return;
-    await adminApi(`/api/admin/users/${encodeURIComponent(user.id)}/premium`, {
-      method: "PATCH",
-      body: JSON.stringify({ premium: !user.premium }),
-    });
-    document.querySelector("#admin-error").textContent = "ELITE membership updated.";
-  } catch (error) {
-    document.querySelector("#admin-error").textContent = error.message;
-  }
-}
-
-const premiumButton = document.createElement("button");
-premiumButton.type = "button";
-premiumButton.textContent = "Manage ELITE members";
-premiumButton.addEventListener("click", togglePremium);
-document.querySelector("#admin-error").after(premiumButton);
-
 async function loadSupport() {
   const rows = document.querySelector("#support-rows");
   try {
@@ -449,7 +424,6 @@ auditButton.addEventListener("click", async () => {
     auditList.textContent = error.message;
   }
 });
-document.querySelector("#admin-error").after(auditButton, auditList);
 
 const healthButton = document.createElement("button");
 healthButton.type = "button";
@@ -493,4 +467,157 @@ async function showSpaces() {
   }
 }
 spacesButton.addEventListener("click", showSpaces);
-document.querySelector("#admin-error").after(healthButton, spacesButton, panel);
+
+// Section buttons: each one opens its own part of the panel.
+(function buildSections() {
+  const make = (tag, props = {}, ...children) => {
+    const element = Object.assign(document.createElement(tag), props);
+    element.append(...children);
+    return element;
+  };
+  const error = document.querySelector("#admin-error");
+  const panelOf = (selector) => document.querySelector(selector).closest("section");
+
+  const planName = make("input", { placeholder: "Username" });
+  const planTier = make("select");
+  for (const [value, label] of [["elite", "ELITE Members ($5/month)"], ["grand", "Grand Access ($10/month)"],
+    ["sponsor", "Grand Sponsor ($100/year)"], ["free", "Remove paid plan"]]) planTier.add(new Option(label, value));
+  const planMonths = make("input", { type: "number", min: "1", max: "36", value: "1", title: "Months paid" });
+  const planSave = make("button", { type: "button", textContent: "Save plan" });
+  const planNote = make("p");
+  const planList = make("div");
+  async function loadPlans() {
+    try {
+      const members = await adminApi("/api/admin/plans");
+      planList.replaceChildren(...members.map((member) => make("p", {
+        textContent: `@${member.username} · ${member.tier} · until ${member.tier_until ? new Date(member.tier_until).toLocaleDateString() : "not set"}`,
+      })));
+      if (!members.length) planList.textContent = "No paid members yet.";
+    } catch (problem) {
+      planList.textContent = problem.message;
+    }
+  }
+  planTier.addEventListener("change", () => { planMonths.value = planTier.value === "sponsor" ? "12" : "1"; });
+  planSave.addEventListener("click", async () => {
+    if (!window.confirm(`Save "${planTier.value}" for ${planName.value}? Confirm the payment first.`)) return;
+    try {
+      await adminApi("/api/admin/plan", { method: "PATCH", body: JSON.stringify({ username: planName.value, tier: planTier.value, months: Number(planMonths.value) }) });
+      planNote.textContent = "Saved.";
+      await loadPlans();
+    } catch (problem) {
+      planNote.textContent = problem.message;
+    }
+  });
+  const plansView = make("section", { className: "admin-panel" }, make("h2", { textContent: "Plans and members" }),
+    planName, planTier, planMonths, planSave, planNote, planList);
+
+  const view = (title, ...parts) => make("section", { className: "admin-panel" }, make("h2", { textContent: title }), ...parts);
+  const report = (target, problem) => { target.textContent = problem.message; };
+  const button = (label, action) => {
+    const element = make("button", { type: "button", textContent: label });
+    element.addEventListener("click", action);
+    return element;
+  };
+
+  // Upgrade requests
+  const requestList = make("div");
+  async function loadRequests() {
+    try {
+      const requests = await adminApi("/api/admin/plan-requests");
+      requestList.replaceChildren(...requests.map((item) => {
+        const line = make("p", { textContent: `@${item.username} · ${item.tier} · ${item.status} ` });
+        if (item.status === "pending") {
+          for (const [label, approve] of [["Approve (payment received)", true], ["Reject", false]]) {
+            line.append(button(label, async () => {
+              if (!window.confirm(`${label} for @${item.username}?`)) return;
+              try {
+                await adminApi(`/api/admin/plan-requests/${item.id}`, { method: "PATCH", body: JSON.stringify({ approve }) });
+                await loadRequests();
+              } catch (problem) { report(requestList, problem); }
+            }));
+          }
+          line.append(button("Message", () => { chatName.value = item.username; openTitle("Assistant"); }));
+        }
+        return line;
+      }));
+      if (!requests.length) requestList.textContent = "No upgrade requests yet.";
+    } catch (problem) { report(requestList, problem); }
+  }
+
+  // Assistant conversations
+  const chatName = make("input", { placeholder: "Username" });
+  const chatText = make("textarea", { placeholder: "Message", rows: 3 });
+  const threads = make("div");
+  const history = make("div");
+  async function showThread(userId, username) {
+    try {
+      chatName.value = username;
+      const messages = await adminApi(`/api/admin/assistant/${userId}`);
+      history.replaceChildren(...messages.map((m) => make("p", { textContent: `${m.from_admin ? "You" : "@" + username}: ${m.body}` })));
+    } catch (problem) { report(history, problem); }
+  }
+  async function loadThreads() {
+    try {
+      const list = await adminApi("/api/admin/assistant");
+      threads.replaceChildren(...list.map((t) => button(`@${t.username}${t.unread ? ` (${t.unread} new)` : ""}`, () => showThread(t.id, t.username))));
+      if (!list.length) threads.textContent = "No replies from users yet.";
+    } catch (problem) { report(threads, problem); }
+  }
+  const chatSend = button("Send message", async () => {
+    try {
+      await adminApi("/api/admin/assistant", { method: "POST", body: JSON.stringify({ username: chatName.value, body: chatText.value }) });
+      chatText.value = "";
+      history.textContent = "Sent.";
+    } catch (problem) { report(history, problem); }
+  });
+
+  // Announcement to everyone
+  const newsText = make("textarea", { placeholder: "Announcement to all users", rows: 4 });
+  const newsNote = make("p");
+  const newsSend = button("Send to all users", async () => {
+    if (!newsText.value.trim() || !window.confirm("Send this to every user? It can't be undone.")) return;
+    newsSend.disabled = true;
+    try {
+      const result = await adminApi("/api/admin/broadcast", { method: "POST", body: JSON.stringify({ body: newsText.value }) });
+      newsNote.textContent = `Sent to ${result.sent} users.`;
+      newsText.value = "";
+    } catch (problem) { report(newsNote, problem); }
+    newsSend.disabled = false;
+  });
+
+  const requestsView = view("Upgrade requests", requestList);
+  const assistantView = view("NUVORA Assistant", threads, history, chatName, chatText, chatSend);
+  const newsView = view("Announcement", newsText, newsSend, newsNote);
+  const openTitle = (title) => [...document.querySelectorAll(".admin-tabs button")].find((b) => b.textContent === title)?.click();
+
+  const sections = [
+    ["Upgrade requests", [requestsView], loadRequests],
+    ["Assistant", [assistantView], loadThreads],
+    ["Announcement", [newsView]],
+    ["People", [document.querySelector(".admin-columns")]],
+    ["User reports", [panelOf("#admin-reports")]],
+    ["Problem reports", [panelOf("#support-rows")], () => loadSupport()],
+    ["Password recovery", [panelOf("#reset-requests")]],
+    ["Plans", [plansView], loadPlans],
+    ["Groups & channels", [panel], () => showSpaces()],
+    ["System health", [panel], () => healthButton.click()],
+    ["Audit log", [auditList], () => auditButton.click()],
+  ];
+  const nav = make("nav", { className: "admin-tabs" });
+  error.before(requestsView, assistantView, newsView, plansView, panel, auditList);
+  document.querySelector(".admin-disclosure").after(nav);
+  const all = new Set(sections.flatMap(([, parts]) => parts));
+  const open = (title, parts, load, button) => {
+    all.forEach((part) => part.classList.toggle("hidden", !parts.includes(part)));
+    nav.querySelectorAll("button").forEach((other) => other.classList.toggle("active", other === button));
+    error.textContent = "";
+    load?.();
+  };
+  for (const [title, parts, load] of sections) {
+    const button = make("button", { type: "button", textContent: title });
+    button.addEventListener("click", () => open(title, parts, load, button));
+    nav.append(button);
+  }
+  const [first, firstParts] = sections[0];
+  open(first, firstParts, undefined, nav.firstChild);
+})();

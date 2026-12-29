@@ -1504,6 +1504,7 @@ private fun HomeHub(
                 )
             }
             if (chatArea) TopTabs(tab) { tab = it }
+            if (tab == "Chats") AssistantRow(state.session?.token.orEmpty())
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     "Chats" -> if (query.isNotBlank()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1544,7 +1545,7 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, unread = state.unread.values.sum(), name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = it })
+            BottomNavigation(selected = tab, unread = state.unread.values.sum() + Assistant.unread, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = it })
         }
     }
 }
@@ -2136,6 +2137,7 @@ private fun ConversationScreen(
                 Column(Modifier.weight(1f)) {
                     Text(contact?.nickname ?: "Conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
+                    TierBadge(state.session?.token.orEmpty(), contact?.id.orEmpty())
                 }
                 HeaderIcon(R.drawable.ic_nav_calls, "Voice call") { contact?.let { CallRequest.video = false; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
                 HeaderIcon(R.drawable.ic_video, "Video call") { contact?.let { CallRequest.video = true; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
@@ -2569,8 +2571,8 @@ private fun SettingsPage(
         }
         Spacer(Modifier.height(12.dp))
         var premiumOpen by remember { mutableStateOf(false) }
-        GlassCard { SettingsItem("👑", Gold, "NUVORA ELITE ACCESS", if (Membership.premium) "Elite member  ›" else "Join for UGX 15,000 a month  ›") { premiumOpen = true } }
-        if (premiumOpen) PremiumDialog { premiumOpen = false }
+        GlassCard { SettingsItem("👑", Gold, "NUVORA plans", if (Membership.premium) "Your plan is active  ›" else "ELITE from $" + "5 a month  ›") { premiumOpen = true } }
+        if (premiumOpen) PremiumDialog(state.session?.token.orEmpty()) { premiumOpen = false }
         Spacer(Modifier.height(12.dp))
         GlassCard {
             val settingsContext = LocalContext.current
