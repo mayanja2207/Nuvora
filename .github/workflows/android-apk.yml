@@ -65,11 +65,18 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         shell: bash
         run: |
+          KEY_ALIAS="$(printf %s "$KEY_ALIAS" | tr -d '[:space:]')"
+          STORE_PASSWORD="$(printf %s "$STORE_PASSWORD" | tr -d '[:space:]')"
+          KEY_PASSWORD="$(printf %s "$KEY_PASSWORD" | tr -d '[:space:]')"
           if [[ -z "$KEY_BASE64" ]]; then
             echo "::warning::No signing secrets. This APK cannot update an installed copy."
             exit 0
           fi
-          echo "$KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/nuvora.jks"
+          if ! printf %s "$KEY_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/nuvora.jks" ||
+             ! keytool -list -keystore "$RUNNER_TEMP/nuvora.jks" -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null 2>&1; then
+            echo "::warning::The signing secrets are wrong or incomplete. Check all four. Building with a temporary key."
+            exit 0
+          fi
           {
             echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/nuvora.jks"
             echo "ANDROID_KEY_ALIAS=$KEY_ALIAS"
@@ -82,23 +89,12 @@ jobs:
         run: gradle --no-daemon --stacktrace assembleDebug
 
       - name: Build signed release APK when signing secrets are configured
-        if: ${{ github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main' }}
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        if: ${{ env.ANDROID_KEYSTORE_PATH != '' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}
         shell: bash
         run: |
-          if [[ -n "$ANDROID_KEYSTORE_BASE64" && -n "$ANDROID_KEY_ALIAS" && -n "$ANDROID_KEYSTORE_PASSWORD" && -n "$ANDROID_KEY_PASSWORD" ]]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/nuvora-release.jks"
-            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/nuvora-release.jks"
-            (cd android && gradle --no-daemon assembleRelease)
-            mkdir -p artifacts
-            cp android/app/build/outputs/apk/release/app-release.apk artifacts/nuvora-release.apk
-          else
-            echo "Release signing secrets are not configured; building the installable debug APK only."
-          fi
+          (cd android && gradle --no-daemon assembleRelease)
+          mkdir -p artifacts
+          cp android/app/build/outputs/apk/release/app-release.apk artifacts/nuvora-release.apk
 
       - name: Stage debug APK
         run: |

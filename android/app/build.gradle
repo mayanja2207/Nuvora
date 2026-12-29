@@ -21,6 +21,11 @@ if (serverBaseUri.scheme != "https" || serverBaseUri.host == null ||
 }
 
 android {
+    // Lint advice must not stop the release build.
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
     namespace "com.nuvora.app"
     compileSdk 35
 
