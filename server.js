@@ -1267,15 +1267,17 @@ const freshStatus = "s.created_at > NOW() - INTERVAL '24 hours' AND (s.user_id =
 app.post("/api/native/statuses", requireUser, handled(async (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   const photo = req.body?.photo ? String(req.body.photo) : null;
+  const video = typeof req.body?.video === "string" && req.body.video.length <= 8.5 * 1024 * 1024 &&
+    /^[A-Za-z0-9+/=]+$/.test(req.body.video) ? req.body.video : null;
   const audience = Array.isArray(req.body?.audience) ? req.body.audience.filter(validUserId).slice(0, 1000) : [];
-  if ((!text && !photo) || (photo && !readMedia(photo, maxImageBytes))) {
+  if ((!text && !photo && !video) || (photo && !readMedia(photo, maxImageBytes))) {
     return res.status(400).json({ error: "Add some text or a smaller photo." });
   }
   await pool.query("DELETE FROM native_statuses WHERE created_at < NOW() - INTERVAL '24 hours'");
   const count = await pool.query("SELECT COUNT(*) AS n FROM native_statuses WHERE user_id = $1", [String(req.user.id)]);
   if (Number(count.rows[0].n) >= 10) return res.status(429).json({ error: "You can have 10 statuses at a time." });
-  await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience) VALUES ($1, $2, $3, $4, $5)",
-    [randomUUID(), String(req.user.id), text, photo, audience.map(String)]);
+  await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience, video) VALUES ($1, $2, $3, $4, $5, $6)",
+    [randomUUID(), String(req.user.id), text, photo, audience.map(String), video]);
   res.status(201).json({});
 }));
 
@@ -1285,16 +1287,16 @@ app.get("/api/native/statuses", requireUser, handled(async (req, res) => {
     `SELECT s.id, s.user_id, s.body, s.photo IS NOT NULL AS has_photo, u.nickname
      FROM native_statuses s JOIN users u ON u.id::text = s.user_id
      WHERE ${freshStatus} AND u.banned = FALSE ORDER BY s.created_at DESC LIMIT 100`, [me]);
-  res.json(rows.map((r) => ({ id: r.id, name: r.nickname, text: r.body, hasPhoto: r.has_photo, mine: r.user_id === me })));
+  res.json(rows.map((r) => ({ id: r.id, name: r.nickname, text: r.body, userId: r.user_id, hasPhoto: r.has_photo, mine: r.user_id === me })));
 }));
 
 app.get("/api/native/statuses/:id", requireUser, handled(async (req, res) => {
   const me = String(req.user.id);
   const { rows } = await pool.query(
-    `SELECT s.user_id, s.photo FROM native_statuses s WHERE ${freshStatus} AND s.id = $2`, [me, req.params.id]);
+    `SELECT s.user_id, s.photo, s.video FROM native_statuses s WHERE ${freshStatus} AND s.id = $2`, [me, req.params.id]);
   if (!rows[0]) return res.status(404).json({ error: "That status has expired." });
   const privacy = await privacyOf(req.user.id);
-  const result = { photo: rows[0].photo || "" };
+  const result = { photo: rows[0].photo || "", video: rows[0].video || "" };
   if (rows[0].user_id !== me) {
     if (privacy.readReceipts) {
       await pool.query("INSERT INTO native_status_views (status_id, viewer_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [req.params.id, me]);
@@ -1395,6 +1397,81 @@ app.post("/api/native/push-token", requireUser, async (req, res, next) => {
     next(error);
   }
 });
+
+const communityHandled = (handler) => (req, res, next) => handler(req, res).catch(next);
+
+app.get("/api/native/communities", requireUser, communityHandled(async (req, res) => {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.name, COUNT(m.user_id)::int AS members, BOOL_OR(m.user_id = $1) AS joined
+     FROM communities c JOIN community_members m ON m.community_id = c.id
+     GROUP BY c.id ORDER BY c.name LIMIT 100`, [req.user.id]);
+  res.json(rows);
+}));
+
+app.post("/api/native/communities", requireUser, communityHandled(async (req, res) => {
+  const name = String(req.body?.name || "").trim().slice(0, 48);
+  if (!name) return res.status(400).json({ error: "Enter a name." });
+  const id = randomUUID();
+  await pool.query(
+    `WITH made AS (INSERT INTO communities (id, name, description, owner_id) VALUES ($1, $2, $3, $4) RETURNING id, owner_id)
+     INSERT INTO community_members (community_id, user_id) SELECT id, owner_id FROM made`,
+    [id, name, String(req.body?.description || "").slice(0, 280), req.user.id]);
+  res.status(201).json({ id });
+}));
+
+async function communityDetail(id, userId) {
+  const { rows } = await pool.query(
+    `SELECT c.id, c.name, c.description, c.owner_id FROM communities c
+     JOIN community_members m ON m.community_id = c.id AND m.user_id = $2 WHERE c.id = $1`, [id, userId]);
+  if (!rows[0]) return null;
+  const links = await pool.query(
+    `SELECT l.kind, COALESCE(g.name, ch.name) AS name FROM community_links l
+     LEFT JOIN chat_groups g ON l.kind = 'group' AND g.id = l.target_id
+     LEFT JOIN channels ch ON l.kind = 'channel' AND ch.id = l.target_id
+     WHERE l.community_id = $1`, [id]);
+  return { id, name: rows[0].name, description: rows[0].description, owner: rows[0].owner_id === userId, links: links.rows };
+}
+
+app.get("/api/native/communities/:id", requireUser, communityHandled(async (req, res) => {
+  const detail = validUserId(req.params.id) && await communityDetail(req.params.id, req.user.id);
+  if (!detail) return res.status(404).json({ error: "Join this community first." });
+  res.json(detail);
+}));
+
+// Gives community members access to everything linked to it.
+async function addToLinked(id) {
+  await pool.query(
+    `INSERT INTO group_members (group_id, user_id)
+     SELECT l.target_id, m.user_id FROM community_links l JOIN community_members m ON m.community_id = l.community_id
+     WHERE l.community_id = $1 AND l.kind = 'group' ON CONFLICT DO NOTHING`, [id]);
+  await pool.query(
+    `INSERT INTO channel_subscriptions (channel_id, user_id, role)
+     SELECT l.target_id, m.user_id, 'subscriber' FROM community_links l JOIN community_members m ON m.community_id = l.community_id
+     WHERE l.community_id = $1 AND l.kind = 'channel' ON CONFLICT DO NOTHING`, [id]);
+}
+
+app.post("/api/native/communities/:id", requireUser, communityHandled(async (req, res) => {
+  const { id } = req.params;
+  const { action, kind, targetId } = req.body || {};
+  if (!validUserId(id)) return res.status(400).json({ error: "Invalid community." });
+  const found = await pool.query("SELECT owner_id FROM communities WHERE id = $1", [id]);
+  if (!found.rows[0]) return res.status(404).json({ error: "Community not found." });
+  const owner = found.rows[0].owner_id === req.user.id;
+  if (action === "join") {
+    await pool.query("INSERT INTO community_members (community_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, req.user.id]);
+  } else if (action === "leave" && !owner) {
+    await pool.query("DELETE FROM community_members WHERE community_id = $1 AND user_id = $2", [id, req.user.id]);
+  } else if (action === "link" && owner && ["group", "channel"].includes(kind) && validUserId(targetId)) {
+    const table = kind === "group" ? "chat_groups" : "channels";
+    const mine = await pool.query(`SELECT 1 FROM ${table} WHERE id = $1 AND owner_id = $2`, [targetId, req.user.id]);
+    if (!mine.rows[0]) return res.status(403).json({ error: "You can only link groups and channels you own." });
+    await pool.query("INSERT INTO community_links (community_id, kind, target_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING", [id, kind, targetId]);
+  } else {
+    return res.status(403).json({ error: "You can't do that." });
+  }
+  await addToLinked(id);
+  res.json({});
+}));
 
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {

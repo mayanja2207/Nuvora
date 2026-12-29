@@ -89,16 +89,18 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var recorder by remember { mutableStateOf<android.media.MediaRecorder?>(null) }
+    var locked by remember { mutableStateOf(false) }
+    var preview by remember { mutableStateOf(false) }
+    var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     var status by remember { mutableStateOf<String?>(null) }
-    val file = remember { java.io.File(context.cacheDir, "recording.m4a") }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    DisposableEffect(Unit) { onDispose { recorder?.release(); file.delete() } }
     var seconds by remember { mutableStateOf(0) }
     val samples = remember { mutableListOf<Int>() }
+    val file = remember { java.io.File(context.cacheDir, "recording.m4a") }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    DisposableEffect(Unit) { onDispose { recorder?.release(); player?.release(); file.delete() } }
     LaunchedEffect(recorder) {
         var ticks = 0
-        seconds = 0
-        if (recorder != null) samples.clear()
+        if (recorder != null) { samples.clear(); seconds = 0 }
         while (recorder != null) {
             delay(100)
             runCatching { samples.add(recorder!!.maxAmplitude) }
@@ -106,48 +108,67 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
             seconds = ticks / 10
         }
     }
-    fun toggle() {
-        val active = recorder
-        if (active == null) {
-            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                permission.launch(android.Manifest.permission.RECORD_AUDIO)
-                return
-            }
-            val next = android.media.MediaRecorder()
-            runCatching {
-                next.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
-                next.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
-                next.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
-                next.setAudioEncodingBitRate(32000)
-                next.setMaxDuration(300000)
-                next.setOutputFile(file.absolutePath)
-                next.prepare()
-                next.start()
-                recorder = next
-            }.onFailure { next.release() }
+    fun record() {
+        if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            permission.launch(android.Manifest.permission.RECORD_AUDIO)
             return
         }
+        val next = android.media.MediaRecorder()
+        runCatching {
+            next.setAudioSource(android.media.MediaRecorder.AudioSource.MIC)
+            next.setOutputFormat(android.media.MediaRecorder.OutputFormat.MPEG_4)
+            next.setAudioEncoder(android.media.MediaRecorder.AudioEncoder.AAC)
+            next.setAudioEncodingBitRate(32000)
+            next.setMaxDuration(300000)
+            next.setOutputFile(file.absolutePath)
+            next.prepare()
+            next.start()
+            recorder = next
+        }.onFailure { next.release() }
+    }
+    fun stop(): Boolean {
+        val active = recorder ?: return false
         recorder = null
-        val recorded = runCatching { active.stop() }.isSuccess
+        val saved = runCatching { active.stop() }.isSuccess
         active.release()
-        if (!recorded) return
+        return saved
+    }
+    fun discard() {
+        stop(); player?.release(); player = null
+        locked = false; preview = false
+        file.delete()
+    }
+    fun sendNote() {
+        player?.release(); player = null
+        locked = false; preview = false
         scope.launch {
             try {
                 val message = withContext(Dispatchers.IO) {
                     val sent = uploadEncrypted(token, peerId, "voice-${System.currentTimeMillis()}.m4a", file.readBytes()) { status = it }
-                    // Forty bars are enough to draw the shape of the recording.
                     val loudest = (samples.maxOrNull() ?: 1).coerceAtLeast(1)
                     val levels = if (samples.isEmpty()) emptyList() else List(40) { samples[it * samples.size / 40] * 100 / loudest }
                     FILE_PREFIX + JSONObject(sent.removePrefix(FILE_PREFIX)).put("wave", org.json.JSONArray(levels)).toString()
                 }
                 onSend(message)
+                file.delete()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Toast.makeText(context, e.message ?: "Voice note failed", Toast.LENGTH_LONG).show()
+                preview = true
+                Toast.makeText(context, e.message ?: "Voice note failed. Tap send to retry.", Toast.LENGTH_LONG).show()
             }
-            file.delete()
             status = null
+        }
+    }
+    fun listen() {
+        if (player != null) { player?.release(); player = null; return }
+        runCatching {
+            player = android.media.MediaPlayer().apply {
+                setDataSource(file.absolutePath)
+                prepare()
+                setOnCompletionListener { it.release(); player = null }
+                start()
+            }
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -155,46 +176,44 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (recorder != null) {
                 Text("● %d:%02d".format(seconds / 60, seconds % 60), color = Color(0xFFFF6B6B))
-                Text("  ‹ slide to cancel  ", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                if (!locked) Text("  ‹ cancel  ▲ lock ", color = Color(0xFFA6B5D8), fontSize = 11.sp)
             }
+            if (locked || preview) TextButton(onClick = { discard() }) { Text("Delete") }
+            if (preview) TextButton(onClick = { listen() }) { Text(if (player == null) "▶ Play" else "⏹ Stop") }
             Box(
-                Modifier.size(if (recorder == null) 48.dp else 64.dp)
+                Modifier.size(52.dp)
                     .background(if (recorder == null) Color(0xFF7C3AED) else Color(0xFFE5484D), androidx.compose.foundation.shape.CircleShape)
                     .pointerInput(enabled, peerId) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
                             if (!enabled || status != null) return@awaitEachGesture
+                            if (preview) { sendNote(); return@awaitEachGesture }
+                            if (locked) { locked = false; preview = stop(); return@awaitEachGesture }
                             val started = System.currentTimeMillis()
-                            toggle()
+                            record()
                             var cancelled = false
                             while (true) {
                                 val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
                                 if (change.position.x - down.position.x < -80.dp.toPx()) cancelled = true
+                                if (recorder != null && change.position.y - down.position.y < -70.dp.toPx()) locked = true
                                 change.consume()
-                                if (!change.pressed || cancelled) break
+                                if (!change.pressed || cancelled || locked) break
                             }
+                            if (locked) return@awaitEachGesture
                             if (cancelled || System.currentTimeMillis() - started < 700) {
-                                recorder?.release(); recorder = null; file.delete()
-                                if (!cancelled) Toast.makeText(context, "Hold to record, release to send", Toast.LENGTH_SHORT).show()
-                            } else if (recorder != null) toggle()
+                                discard()
+                                if (!cancelled) Toast.makeText(context, "Hold to record, slide up to lock", Toast.LENGTH_SHORT).show()
+                            } else if (stop()) sendNote()
                         }
                     },
                 contentAlignment = Alignment.Center,
-            ) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_mic), contentDescription = "Hold to record a voice note", tint = Color.White) }
+            ) {
+                if (preview) Text("➤", color = Color.White, fontSize = 22.sp)
+                else if (locked) Text("⏹", color = Color.White, fontSize = 22.sp)
+                else Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_mic), contentDescription = "Record a voice note", tint = Color.White)
+            }
         }
     }
-}
-
-internal suspend fun fetchDecrypted(token: String, info: JSONObject): ByteArray = withContext(Dispatchers.IO) {
-    val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/files/" + info.getString("id"))
-        .header("Authorization", "Bearer $token").build()
-    val data = client.newCall(request).execute().use { check(it.isSuccessful); it.body!!.bytes() }
-    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-    cipher.init(
-        Cipher.DECRYPT_MODE, SecretKeySpec(Base64.decode(info.getString("key"), Base64.NO_WRAP), "AES"),
-        GCMParameterSpec(128, Base64.decode(info.getString("iv"), Base64.NO_WRAP)),
-    )
-    cipher.doFinal(data)
 }
 
 /** Paperclip button. The file is encrypted on the phone; its key travels inside the encrypted message. */

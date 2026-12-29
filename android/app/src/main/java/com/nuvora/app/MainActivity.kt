@@ -1508,6 +1508,12 @@ private fun HomeHub(
                     "Status" -> StatusPage(
                         state.session?.token.orEmpty(),
                         (state.contacts.map { it.id } + state.conversations.map { it.id }).distinct(),
+                    ) { userId, userName, text -> Drafts[userId] = text; onOpenChat(userId, userName) }
+                    "Communities" -> CommunitiesPage(
+                        state.session?.token.orEmpty(),
+                        state.groups.map { it.id to it.name },
+                        state.channels.map { it.id to it.name },
+                        viewModel::refresh,
                     )
                     "Contacts" -> ContactsPage(
                         state = state,
@@ -1531,7 +1537,7 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = if (it == "Communities") "Groups" else it })
+            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = it })
         }
     }
 }
@@ -2406,11 +2412,11 @@ private fun ProfileScreen(
             Spacer(Modifier.height(18.dp))
             GlassCard {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    PhotoAvatar(
+                    Box(Modifier.background(NeonBrush, CircleShape).padding(4.dp)) { PhotoAvatar(
                         name = state.profile?.nickname ?: state.session?.nickname.orEmpty(),
                         photoUrl = state.profile?.photoUrl,
                         size = 86.dp,
-                    )
+                    ) }
                     Spacer(Modifier.height(14.dp))
                     Text(state.profile?.nickname ?: state.session?.nickname.orEmpty(), color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text("@${state.profile?.username ?: state.session?.username.orEmpty()}", color = SecondaryText)
@@ -2482,7 +2488,7 @@ private fun SettingsPage(
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            PhotoAvatar(state.profile?.nickname ?: "?", state.profile?.photoUrl, 96.dp)
+            Box(Modifier.background(NeonBrush, CircleShape).padding(3.dp)) { PhotoAvatar(state.profile?.nickname ?: "?", state.profile?.photoUrl, 96.dp) }
             Spacer(Modifier.height(8.dp))
             Text(state.profile?.nickname ?: "", color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
             Text(listOfNotNull(state.profile?.phoneNumber, state.profile?.username?.let { "@$it" }).joinToString(" • "), color = SecondaryText, fontSize = 13.sp)
@@ -2502,6 +2508,10 @@ private fun SettingsPage(
             ReceiptSwitch(state.session?.token.orEmpty())
             PrivacySwitches()
         }
+        Spacer(Modifier.height(12.dp))
+        var premiumOpen by remember { mutableStateOf(false) }
+        GlassCard { SettingsItem("👑", Gold, "NUVORA Premium", if (Membership.premium) "Premium member  ›" else "See what's included  ›") { premiumOpen = true } }
+        if (premiumOpen) PremiumDialog { premiumOpen = false }
         Spacer(Modifier.height(12.dp))
         GlassCard { Prefs.WallpaperPicker() }
         Spacer(Modifier.height(12.dp))
@@ -2557,7 +2567,7 @@ private fun BottomNavigation(selected: String, name: String, photo: String?, onS
         Box(Modifier.fillMaxWidth().height(1.dp).background(NeonBrush))
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
             listOf("Chats", "Status", "Communities", "Calls").forEach { label ->
-                val active = selected == label || (label == "Communities" && selected in listOf("Groups", "Channels"))
+                val active = selected == label
                 val icon = when (label) {
                     "Chats" -> R.drawable.ic_nav_chats
                     "Status" -> R.drawable.ic_nav_updates

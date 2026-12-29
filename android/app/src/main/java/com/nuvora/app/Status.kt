@@ -63,7 +63,7 @@ private fun smallPhoto(context: Context, uri: Uri): String {
 
 /** Status updates disappear after 24 hours. */
 @Composable
-fun StatusPage(token: String, audience: List<String>) {
+fun StatusPage(token: String, audience: List<String>, onReply: (String, String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var feed by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -93,11 +93,36 @@ fun StatusPage(token: String, audience: List<String>) {
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) post(it) }
+    var reply by remember(open) { mutableStateOf("") }
+    val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) scope.launch {
+            busy = true
+            try {
+                val video = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)!!.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(65536)
+                        while (true) {
+                            val n = input.read(chunk)
+                            if (n < 0) break
+                            check(out.size() + n <= 6 * 1024 * 1024) { "Videos can be up to 6 MB" }
+                            out.write(chunk, 0, n)
+                        }
+                        Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                    }
+                }
+                call(token, "statuses", "POST", JSONObject().put("text", draft.trim()).put("audience", JSONArray(audience)).put("video", video))
+                draft = ""; reload++
+            } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
+            busy = false
+        }
+    }
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         OutlinedTextField(draft, { draft = it.take(500) }, Modifier.fillMaxWidth(), placeholder = { Text("What's on your mind?") })
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { post(null) }, enabled = !busy && draft.isNotBlank()) { Text("Post text") }
             Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("📷 Photo") }
+            Button(onClick = { videoPicker.launch("video/*") }, enabled = !busy) { Text("🎬 Video") }
         }
         Text("Shared with your contacts for 24 hours. Status is not end-to-end encrypted.", color = Muted, fontSize = 11.sp)
         Text("Recent updates", color = Ink, modifier = Modifier.padding(top = 10.dp))
@@ -133,7 +158,30 @@ fun StatusPage(token: String, audience: List<String>) {
                         }.getOrNull()
                     }
                     bitmap?.let { Image(it, contentDescription = "Status photo", modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp)) }
+                    val video = detail?.optString("video").orEmpty()
+                    if (video.isNotEmpty()) {
+                        val clip = remember(video) {
+                            java.io.File(context.cacheDir, "status.mp4").also { it.writeBytes(Base64.decode(video, Base64.DEFAULT)) }
+                        }
+                        androidx.compose.ui.viewinterop.AndroidView(
+                            modifier = Modifier.fillMaxWidth().height(300.dp),
+                            factory = { viewContext ->
+                                android.widget.VideoView(viewContext).apply {
+                                    setVideoPath(clip.absolutePath)
+                                    setOnPreparedListener { start() }
+                                }
+                            },
+                        )
+                    }
                     Text(item.getString("text"), fontSize = 18.sp)
+                    if (!item.getBoolean("mine")) {
+                        OutlinedTextField(reply, { reply = it.take(500) }, placeholder = { Text("Reply…") })
+                        TextButton(enabled = reply.isNotBlank(), onClick = {
+                            val about = item.getString("text").ifBlank { "status" }.take(60)
+                            open = null
+                            onReply(item.getString("userId"), item.getString("name"), "↩ Status: " + about + "\n" + reply.trim())
+                        }) { Text("Reply in chat") }
+                    }
                     val viewers = detail?.optJSONArray("viewers")
                     if (viewers != null) Text("👁 " + viewers.length() + "  " + (0 until viewers.length()).joinToString { viewers.getString(it) })
                 }

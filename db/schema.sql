@@ -245,3 +245,22 @@ CREATE TABLE IF NOT EXISTS push_tokens (
   token TEXT PRIMARY KEY,
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
 );
+
+ALTER TABLE native_statuses ADD COLUMN IF NOT EXISTS video TEXT;
+CREATE TABLE IF NOT EXISTS communities (
+  id UUID PRIMARY KEY,
+  name VARCHAR(48) NOT NULL,
+  description VARCHAR(280) NOT NULL DEFAULT '',
+  owner_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE
+);
+CREATE TABLE IF NOT EXISTS community_members (
+  community_id UUID NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (community_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS community_links (
+  community_id UUID NOT NULL REFERENCES communities(id) ON DELETE CASCADE,
+  kind VARCHAR(8) NOT NULL,
+  target_id UUID NOT NULL,
+  PRIMARY KEY (community_id, kind, target_id)
+);
