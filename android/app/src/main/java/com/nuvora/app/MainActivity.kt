@@ -2652,7 +2652,6 @@ private fun PhotoAvatar(name: String, photoUrl: String?, size: androidx.compose.
     if (bitmap == null) {
         Avatar(name, size = size)
     } else {
-        if (photoUrl != Privacy.ownPhoto) ProtectScreen()
         Image(
             bitmap = bitmap,
             contentDescription = "$name profile photo",

@@ -60,7 +60,6 @@ fun FacePhoto(name: String, photo: String?, size: Int) {
             Text(name.take(1).uppercase(), color = Color.White, fontSize = (size / 2.4f).sp)
         }
     } else {
-        if (photo != Privacy.ownPhoto) ProtectScreen()
         Image(image, contentDescription = name, contentScale = ContentScale.Crop, modifier = Modifier.size(size.dp).clip(CircleShape))
     }
 }

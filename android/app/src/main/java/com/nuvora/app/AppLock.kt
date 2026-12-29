@@ -24,7 +24,6 @@ import androidx.compose.ui.window.DialogProperties
 object Privacy {
     var locked by mutableStateOf(false)
     var ownPhoto: String? = null
-    var protectedPhotos = 0
     private var leftAt = 1L // 1 = fresh start, 0 = in use
     fun prefs(context: Context) = context.getSharedPreferences("privacy", Context.MODE_PRIVATE)
     fun start(activity: Activity) {
@@ -35,8 +34,7 @@ object Privacy {
     }
     fun stop() { if (!locked) leftAt = System.currentTimeMillis() }
     fun applyScreenshots(activity: Activity) {
-        val flag = WindowManager.LayoutParams.FLAG_SECURE
-        if (protectedPhotos > 0 || prefs(activity).getBoolean("secure", false)) activity.window.addFlags(flag) else activity.window.clearFlags(flag)
+        activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 }
 
@@ -67,7 +65,6 @@ fun LockGate() {
 fun PrivacySwitches() {
     val context = LocalContext.current
     var lock by remember { mutableStateOf(Privacy.prefs(context).getBoolean("lock", false)) }
-    var secure by remember { mutableStateOf(Privacy.prefs(context).getBoolean("secure", false)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("App lock", color = Color(0xFFEAF0FF), modifier = Modifier.weight(1f))
         Switch(checked = lock, onCheckedChange = { on ->
@@ -80,40 +77,14 @@ fun PrivacySwitches() {
             }
         })
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text("Block screenshots", color = Color(0xFFEAF0FF), modifier = Modifier.weight(1f))
-        Switch(checked = secure, onCheckedChange = {
-            secure = it
-            Privacy.prefs(context).edit().putBoolean("secure", it).apply()
-            (context as? Activity)?.let { activity -> Privacy.applyScreenshots(activity) }
-        })
-    }
 }
 
-private fun android.content.Context.activity(): Activity? =
-    this as? Activity ?: (this as? android.content.ContextWrapper)?.baseContext?.activity()
-
-/** Blocks screenshots and screen recording while this is on screen. */
-@Composable
-fun ProtectScreen() {
-    val context = LocalContext.current
-    DisposableEffect(Unit) {
-        val activity = context.activity()
-        Privacy.protectedPhotos++
-        activity?.let { Privacy.applyScreenshots(it) }
-        onDispose {
-            Privacy.protectedPhotos--
-            activity?.let { Privacy.applyScreenshots(it) }
-        }
-    }
-}
-
-/** Full-size view of a profile photo in a window that can't be captured. */
+/** Full-size view of a profile photo in a circle. */
 @Composable
 fun PhotoViewer(name: String, photo: androidx.compose.ui.graphics.ImageBitmap, onClose: () -> Unit) {
     Dialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
             androidx.compose.foundation.Image(photo, contentDescription = "$name profile photo",

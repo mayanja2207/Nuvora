@@ -86,7 +86,16 @@ jobs:
 
       - name: Build native NUVORA debug APK
         working-directory: android
-        run: gradle --no-daemon --stacktrace assembleDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          if ! gradle --no-daemon assembleDebug 2>&1 | tee "$RUNNER_TEMP/build.log"; then
+            grep -E '^e: |^ERROR|error:' "$RUNNER_TEMP/build.log" > "$RUNNER_TEMP/errors.txt" || true
+            sed -n '/What went wrong/,/Try:/p' "$RUNNER_TEMP/build.log" >> "$RUNNER_TEMP/errors.txt"
+            head -n 8 "$RUNNER_TEMP/errors.txt" | while IFS= read -r line; do echo "::error::${line//$GITHUB_WORKSPACE/}"; done
+            { echo '### Build errors'; echo '```'; head -n 60 "$RUNNER_TEMP/errors.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
 
       - name: Build signed release APK when signing secrets are configured
         if: ${{ env.ANDROID_KEYSTORE_PATH != '' && (github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/main') }}

@@ -216,6 +216,18 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
     }
 }
 
+internal suspend fun fetchDecrypted(token: String, info: JSONObject): ByteArray = withContext(Dispatchers.IO) {
+    val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/files/" + info.getString("id"))
+        .header("Authorization", "Bearer $token").build()
+    val data = client.newCall(request).execute().use { check(it.isSuccessful); it.body!!.bytes() }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+        Cipher.DECRYPT_MODE, SecretKeySpec(Base64.decode(info.getString("key"), Base64.NO_WRAP), "AES"),
+        GCMParameterSpec(128, Base64.decode(info.getString("iv"), Base64.NO_WRAP)),
+    )
+    cipher.doFinal(data)
+}
+
 /** Paperclip button. The file is encrypted on the phone; its key travels inside the encrypted message. */
 @Composable
 fun AttachButton(token: String, peerId: String, enabled: Boolean, onSend: (String) -> Unit) {
