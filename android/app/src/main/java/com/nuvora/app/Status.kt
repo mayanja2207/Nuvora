@@ -71,6 +71,8 @@ private fun smallPhoto(context: Context, uri: Uri): String {
 fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (String, String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    var background by remember { mutableStateOf(0) }
+    var hidden by remember { mutableStateOf(emptySet<String>()) }
     var feed by remember { mutableStateOf(emptyList<JSONObject>()) }
     var draft by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<JSONObject?>(null) }
@@ -99,8 +101,6 @@ fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (Stri
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) post(it) }
     var reply by remember(open) { mutableStateOf("") }
-    var background by remember { mutableStateOf(0) }
-    var hidden by remember { mutableStateOf(emptySet<String>()) }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             busy = true
