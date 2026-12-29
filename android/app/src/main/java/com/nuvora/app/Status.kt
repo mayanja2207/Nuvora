@@ -280,7 +280,7 @@ fun ReceiptSwitch(token: String) {
         })
     }
     Text(
-        if (Membership.premium) "Premium: you can hide yours and still see others'."
+        if (Membership.premium) "ELITE: you can hide yours and still see others'."
         else "If you hide read receipts or last seen, you won't see other people's either.",
         color = Muted, fontSize = 11.sp,
     )

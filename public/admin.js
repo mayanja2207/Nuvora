@@ -376,18 +376,18 @@ adminApi("/api/admin/session")
 
 // Grant or remove premium by username.
 async function togglePremium() {
-  const username = window.prompt("Username to grant or remove premium:");
+  const username = window.prompt("Username to grant or remove ELITE access:");
   if (!username) return;
   try {
     const users = await adminApi("/api/admin/users");
     const user = users.find((item) => item.username?.toLowerCase() === username.trim().toLowerCase());
     if (!user) throw new Error("No user with that username.");
-    if (!window.confirm(`${user.premium ? "Remove premium from" : "Give premium to"} @${user.username}?`)) return;
+    if (!window.confirm(`${user.premium ? "Remove ELITE from" : "Give ELITE to"} @${user.username}?`)) return;
     await adminApi(`/api/admin/users/${encodeURIComponent(user.id)}/premium`, {
       method: "PATCH",
       body: JSON.stringify({ premium: !user.premium }),
     });
-    document.querySelector("#admin-error").textContent = "Premium updated.";
+    document.querySelector("#admin-error").textContent = "ELITE membership updated.";
   } catch (error) {
     document.querySelector("#admin-error").textContent = error.message;
   }
@@ -395,7 +395,7 @@ async function togglePremium() {
 
 const premiumButton = document.createElement("button");
 premiumButton.type = "button";
-premiumButton.textContent = "Manage premium";
+premiumButton.textContent = "Manage ELITE members";
 premiumButton.addEventListener("click", togglePremium);
 document.querySelector("#admin-error").after(premiumButton);
 

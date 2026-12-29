@@ -2422,7 +2422,7 @@ private fun MessageBubble(message: LocalMessage) {
                 )
                 .padding(horizontal = 13.dp, vertical = 10.dp),
         ) {
-            Text(message.text, color = IceWhite, fontSize = if (Prefs.bigText) 19.sp else 15.sp, lineHeight = if (Prefs.bigText) 25.sp else 20.sp)
+            LinkedText(message.text, IceWhite, if (Prefs.bigText) 19.sp else 15.sp, if (Prefs.bigText) 25.sp else 20.sp)
             Spacer(Modifier.height(3.dp))
             Row(Modifier.align(Alignment.End), verticalAlignment = Alignment.CenterVertically) {
                 Text(messageTime(message.createdAt), color = IceWhite.copy(alpha = 0.68f), fontSize = 9.sp)
@@ -2569,7 +2569,7 @@ private fun SettingsPage(
         }
         Spacer(Modifier.height(12.dp))
         var premiumOpen by remember { mutableStateOf(false) }
-        GlassCard { SettingsItem("👑", Gold, "NUVORA Premium", if (Membership.premium) "Premium member  ›" else "See what's included  ›") { premiumOpen = true } }
+        GlassCard { SettingsItem("👑", Gold, "NUVORA ELITE ACCESS", if (Membership.premium) "Elite member  ›" else "Join for UGX 15,000 a month  ›") { premiumOpen = true } }
         if (premiumOpen) PremiumDialog { premiumOpen = false }
         Spacer(Modifier.height(12.dp))
         GlassCard {

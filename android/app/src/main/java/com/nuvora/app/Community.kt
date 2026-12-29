@@ -157,17 +157,18 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
 fun PremiumDialog(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("NUVORA Premium") },
+        title = { Text("NUVORA ELITE ACCESS") },
         text = {
             Column {
                 androidx.compose.foundation.Image(
                     androidx.compose.ui.res.painterResource(R.drawable.art_premium), contentDescription = "Premium badge",
                     modifier = Modifier.fillMaxWidth().height(160.dp),
                 )
-                Text(if (Membership.premium) "You are a Premium member." else "Premium is granted by the NUVORA administrator.")
+                Text("Every NUVORA user is Premium, free of charge.")
+                Text(if (Membership.premium) "You have joined ELITE ACCESS." else "ELITE ACCESS costs UGX 15,000 a month.")
                 Spacer(Modifier.height(8.dp))
                 Text("✓ Hide your read receipts and last seen, and still see others'.")
-                if (!Membership.premium) Text("Ask for it with Report a problem in Settings.", fontSize = 12.sp)
+                if (!Membership.premium) Text("To join, send a message with Report a problem in Settings.", fontSize = 12.sp)
             }
         },
         confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
