@@ -815,7 +815,8 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                         lastPresence = now
                     }
                     val arrived = repo.syncInbox()
-                    Notify.newMessages(context, arrived)
+                    if (repo.unreadCounts().keys.any { !ChatTools.muted(context, it) }) Notify.newMessages(context, arrived)
+                    ChatTools.sweep(context, mutableState.value.session?.id.orEmpty())
                     repo.syncReceipts()
                     repo.retryOutbox()
                     // The chat list includes photos, so fetch it only when needed.
@@ -1178,11 +1179,11 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSignIn: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
-            Image(androidx.compose.ui.res.painterResource(R.drawable.nuvora_logo), contentDescription = "NUVORA", modifier = Modifier.size(200.dp))
-            Text("NUVORA", color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-            Text("— PREMIUM —", color = Gold, fontSize = 16.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
-            Spacer(Modifier.height(12.dp))
-            Text("Connect Beyond Limits", color = IceWhite, fontSize = 17.sp)
+            Image(
+                androidx.compose.ui.res.painterResource(R.drawable.art_splash), contentDescription = "NUVORA Premium. Connect Beyond Limits",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
+                modifier = Modifier.fillMaxWidth().height(430.dp).clip(RoundedCornerShape(28.dp)),
+            )
             Spacer(Modifier.weight(1f))
             PrimaryButton("Get Started  →", false, onGetStarted)
             Spacer(Modifier.height(12.dp))
@@ -1513,7 +1514,7 @@ private fun HomeHub(
                     "Calls" -> CallLogPage(onOpenChat)
                     "Status" -> StatusPage(
                         state.session?.token.orEmpty(),
-                        (state.contacts.map { it.id } + state.conversations.map { it.id }).distinct(),
+                        (state.contacts.map { it.id to it.nickname } + state.conversations.map { it.id to it.nickname }).distinctBy { it.first },
                     ) { userId, userName, text -> Drafts[userId] = text; onOpenChat(userId, userName) }
                     "Communities" -> CommunitiesPage(
                         state.session?.token.orEmpty(),
@@ -1543,7 +1544,7 @@ private fun HomeHub(
                     )
                 }
             }
-            BottomNavigation(selected = tab, name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = it })
+            BottomNavigation(selected = tab, unread = state.unread.values.sum(), name = state.profile?.nickname ?: "?", photo = state.profile?.photoUrl, onSelect = { tab = it })
         }
     }
 }
@@ -1618,14 +1619,14 @@ private fun ChatRow(chat: Conversation, preview: String?, unread: Int, onClick: 
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text((if (chat.id in Prefs.pinned) "📌 " else "") + chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
-                Text(chatTime(chat.lastMessageAt), color = SecondaryText, fontSize = 12.sp)
+                Text(chatTime(chat.lastMessageAt), color = if (unread > 0) Cyan else SecondaryText, fontSize = 12.sp, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
             }
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(preview?.let(::fileLabel) ?: "🔒 Encrypted conversation", color = SecondaryText, fontSize = 14.sp, maxLines = 1,
+                Text(preview?.let(::fileLabel) ?: "🔒 Encrypted conversation", color = if (unread > 0) IceWhite else SecondaryText, fontSize = 14.sp, maxLines = 1,
+                    fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (unread > 0) Text("$unread", color = Color.White, fontSize = 12.sp,
-                    modifier = Modifier.background(Blue, CircleShape).padding(horizontal = 8.dp, vertical = 2.dp))
+                UnreadBadge(unread, Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -1728,8 +1729,11 @@ private fun GroupsPage(
         LazyColumn(Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 10.dp)) {
             if (query.isBlank()) {
                 items(state.groups, key = { it.id }) { group ->
-                    GroupRow(group.name, group.memberCount, true, photoUrl = group.photoUrl) {
-                        onOpenGroup(group.id)
+                    Box {
+                        GroupRow(group.name, group.memberCount, true, photoUrl = group.photoUrl) {
+                            onOpenGroup(group.id)
+                        }
+                        UnreadBadge(state.unread[group.id] ?: 0, Modifier.align(Alignment.TopEnd).padding(6.dp))
                     }
                 }
             } else {
@@ -1978,6 +1982,9 @@ private fun ConversationScreen(
     onRefresh: () -> Unit,
 ) {
     var text by remember(state.contact?.id) { mutableStateOf(Drafts[state.contact?.id.orEmpty()].orEmpty()) }
+    var onlyStarred by remember { mutableStateOf(false) }
+    var stars by remember { mutableStateOf(emptySet<String>()) }
+    var timerMenu by remember { mutableStateOf(false) }
     var chatMenu by remember { mutableStateOf(false) }
     var searching by remember { mutableStateOf(false) }
     var find by remember { mutableStateOf("") }
@@ -2015,6 +2022,11 @@ private fun ConversationScreen(
                         clipboard.setPrimaryClip(android.content.ClipData.newPlainText("message", message.text))
                         selected = null
                     }) { Text("Copy") }
+                    TextButton(onClick = {
+                        ChatTools.toggleStar(context, message.id)
+                        stars = ChatTools.starred(context)
+                        selected = null
+                    }) { Text(if (message.id in stars) "Unstar" else "Star") }
                     TextButton(onClick = {
                         val account = state.session?.id.orEmpty()
                         scope.launch { com.nuvora.app.data.NuvoraDatabase.get(context).nativeDao().deleteMessage(account, message.id) }
@@ -2058,6 +2070,43 @@ private fun ConversationScreen(
             confirmButton = { TextButton(onClick = { forwarding = null }) { Text("Cancel") } },
         )
     }
+    val peer = state.contact?.id.orEmpty()
+    androidx.compose.runtime.LaunchedEffect(peer) { stars = ChatTools.starred(context) }
+    fun submit() {
+        val outgoing = text
+        if (outgoing.isNotBlank() && !state.busy && state.contactKeyVerified) {
+            onSend(editing?.let { "nvedit:$it:$outgoing" } ?: replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
+            editing = null
+            replyTo = null
+            text = ""
+            Drafts.remove(state.contact?.id.orEmpty())
+        }
+    }
+    fun block(blocked: Boolean) {
+        scope.launch {
+            val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                ChatTools.block(state.session?.token.orEmpty(), peer, blocked)
+            }
+            val result = if (!done) "Couldn't update. Check your connection." else if (blocked) "Blocked" else "Unblocked"
+            android.widget.Toast.makeText(context, result, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    if (timerMenu) AlertDialog(
+        onDismissRequest = { timerMenu = false },
+        title = { Text("Disappearing messages") },
+        text = {
+            Column {
+                listOf("Off" to 0L, "24 hours" to 86400L, "7 days" to 604800L, "90 days" to 7776000L).forEach { (label, seconds) ->
+                    TextButton(onClick = {
+                        ChatTools.setTimer(context, peer, seconds)
+                        onSend("nvtimer:$seconds")
+                        timerMenu = false
+                    }) { Text(if (ChatTools.timer(context, peer) == seconds) "● $label" else label) }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { timerMenu = false }) { Text("Close") } },
+    )
     PageBackground {
         Column(
             Modifier.fillMaxSize().background(Prefs.wallpaper())
@@ -2095,6 +2144,11 @@ private fun ConversationScreen(
                     androidx.compose.material3.DropdownMenu(expanded = chatMenu, onDismissRequest = { chatMenu = false }) {
                         listOf<Pair<String, () -> Unit>>(
                             "Search" to { searching = true },
+                            (if (ChatTools.muted(context, peer)) "Unmute" else "Mute notifications") to { ChatTools.toggleMute(context, peer) },
+                            "Disappearing messages" to { timerMenu = true },
+                            (if (onlyStarred) "Show all messages" else "Starred messages") to { onlyStarred = !onlyStarred },
+                            "Block" to { block(true) },
+                            "Unblock" to { block(false) },
                             "Change wallpaper" to { Prefs.nextWallpaper(context) },
                             "Clear chat" to { confirmClear = true },
                             "Report user" to { reporting = true },
@@ -2134,7 +2188,7 @@ private fun ConversationScreen(
                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
-                    items(state.messages.filter { !isControl(it.text) && fileLabel(it.text).contains(find, ignoreCase = true) }, key = { it.id }) { message ->
+                    items(state.messages.filter { !isControl(it.text) && fileLabel(it.text).contains(find, ignoreCase = true) && (!onlyStarred || it.id in stars) }, key = { it.id }) { message ->
                         Column {
                         if (message.text.startsWith(FILE_PREFIX)) FileBubble(
                             state.session?.token.orEmpty(), message.text, message.outgoing,
@@ -2144,6 +2198,7 @@ private fun ConversationScreen(
                         else Box(Modifier.swipeToReply { replyTo = message.text.substringAfterLast("\n").take(60) }.combinedClickable(onClick = {}, onLongClick = { selected = message })) {
                             MessageBubble(message)
                         }
+                        if (message.id in stars) Text("⭐", fontSize = 12.sp, modifier = Modifier.align(if (message.outgoing) Alignment.End else Alignment.Start))
                         reactions[message.id]?.let {
                             Text(
                                 it.joinToString(" "), fontSize = 16.sp,
@@ -2170,19 +2225,14 @@ private fun ConversationScreen(
                     shape = RoundedCornerShape(24.dp),
                     colors = fieldColors(),
                     maxLines = 4,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        imeAction = if (ChatTools.enterSends(context)) androidx.compose.ui.text.input.ImeAction.Send else androidx.compose.ui.text.input.ImeAction.Default,
+                    ),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { submit() }),
                 )
                 if (text.isBlank()) VoiceButton(state.session?.token.orEmpty(), contact?.id.orEmpty(), contact != null && state.contactKeyVerified, onSend)
                 if (text.isNotBlank()) Button(
-                    onClick = {
-                        val outgoing = text
-                        if (outgoing.isNotBlank()) {
-                            onSend(editing?.let { "nvedit:$it:$outgoing" } ?: replyTo?.let { "↩ $it\n$outgoing" } ?: outgoing)
-                            editing = null
-                            replyTo = null
-                            text = ""
-                            Drafts.remove(state.contact?.id.orEmpty())
-                        }
-                    },
+                    onClick = { submit() },
                     enabled = text.isNotBlank() && !state.busy && state.contactKeyVerified,
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(containerColor = ElectricViolet),
@@ -2208,6 +2258,7 @@ private fun GroupConversationScreen(
     var editing by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<LocalMessage?>(null) }
     var managing by remember { mutableStateOf(false) }
+    var calling by remember { mutableStateOf(false) }
     val currentUserId = state.session?.id
     val recipients = state.groupParticipants.filterNot { it.id == currentUserId }
     val channel = state.activeChannel
@@ -2229,6 +2280,7 @@ private fun GroupConversationScreen(
             confirmButton = { TextButton(onClick = { selected = null }) { Text("Close") } },
         )
     }
+    if (calling) GroupCallDialog(state.session?.token.orEmpty(), state.activeGroup?.id.orEmpty(), state.activeGroup?.name.orEmpty()) { calling = false }
     if (managing) ManageDialog(
         state.session?.token.orEmpty(),
         if (state.activeChannel != null) "channel" else "group",
@@ -2260,6 +2312,7 @@ private fun GroupConversationScreen(
                     )
                 }
             }
+            if (state.activeChannel == null && state.activeGroup != null) TextButton(onClick = { calling = true; onSend("📞 I started a group voice call. Tap Group call to join.") }, modifier = Modifier.fillMaxWidth()) { Text("📞 Group call (up to 4)", color = Color(0xFF2EE66B)) }
             TextButton(onClick = { managing = true }, modifier = Modifier.fillMaxWidth()) { Text("ⓘ Info, members and settings", color = ElectricBlue) }
             HorizontalDivider(color = Color(0xFF1D2A4E))
 
@@ -2519,6 +2572,15 @@ private fun SettingsPage(
         GlassCard { SettingsItem("👑", Gold, "NUVORA Premium", if (Membership.premium) "Premium member  ›" else "See what's included  ›") { premiumOpen = true } }
         if (premiumOpen) PremiumDialog { premiumOpen = false }
         Spacer(Modifier.height(12.dp))
+        GlassCard {
+            val settingsContext = LocalContext.current
+            var enter by remember { mutableStateOf(ChatTools.enterSends(settingsContext)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Enter key sends", color = IceWhite, modifier = Modifier.weight(1f))
+                Switch(checked = enter, onCheckedChange = { enter = it; ChatTools.setEnterSends(settingsContext, it) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
         GlassCard { Prefs.WallpaperPicker() }
         Spacer(Modifier.height(12.dp))
         GlassCard { ReportProblem(state.session?.token.orEmpty()) }
@@ -2568,7 +2630,7 @@ private fun UnsupportedPage(title: String, subtitle: String, icon: String) {
 }
 
 @Composable
-private fun BottomNavigation(selected: String, name: String, photo: String?, onSelect: (String) -> Unit) {
+private fun BottomNavigation(selected: String, unread: Int, name: String, photo: String?, onSelect: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().background(Color(0xEE050A2E))) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(NeonBrush))
         Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
@@ -2581,14 +2643,20 @@ private fun BottomNavigation(selected: String, name: String, photo: String?, onS
                     else -> R.drawable.ic_nav_communities
                 }
                 Column(Modifier.weight(1f).clickable { onSelect(label) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        Modifier.clip(CircleShape).background(if (active) Blue.copy(alpha = 0.25f) else Color.Transparent)
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        androidx.compose.material3.Icon(
-                            androidx.compose.ui.res.painterResource(icon), contentDescription = label,
-                            tint = if (active) Cyan else SecondaryText, modifier = Modifier.size(24.dp),
+                    Box {
+                        Image(
+                            androidx.compose.ui.res.painterResource(
+                                when (label) {
+                                    "Chats" -> R.drawable.art_chats
+                                    "Status" -> R.drawable.art_updates
+                                    "Calls" -> R.drawable.art_calls
+                                    else -> R.drawable.art_communities
+                                },
+                            ),
+                            contentDescription = label, modifier = Modifier.size(if (active) 40.dp else 34.dp),
+                            alpha = if (active) 1f else 0.55f,
                         )
+                        if (label == "Chats") UnreadBadge(unread, Modifier.align(Alignment.TopEnd))
                     }
                     Text(if (label == "Status") "Updates" else label, color = if (active) Cyan else SecondaryText, fontSize = 11.sp)
                 }

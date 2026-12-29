@@ -38,7 +38,8 @@ private const val MAX_BYTES = 10 * 1024 * 1024
 private val client = OkHttpClient.Builder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
 
 fun fileLabel(text: String): String =
-    if (text.contains("nvdel:")) "Message deleted"
+    if (text.contains("nvtimer:")) "Disappearing messages changed"
+    else if (text.contains("nvdel:")) "Message deleted"
     else if (text.contains("nvedit:")) "Edited a message"
     else if (text.contains(REACT_PREFIX)) "Reacted " + text.substringAfterLast(":")
     else if (!text.contains(FILE_PREFIX)) text

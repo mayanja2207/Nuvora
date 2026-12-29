@@ -233,11 +233,16 @@ async function requireAdmin(req, res, next) {
   if (!token || token.length > 128) return res.status(401).json({ error: "Admin authentication is required." });
   try {
     const { rows } = await pool.query(
-      "SELECT token_hash FROM admin_sessions WHERE token_hash = $1 AND expires_at > NOW()",
+      "SELECT token_hash, role FROM admin_sessions WHERE token_hash = $1 AND expires_at > NOW()",
       [hashToken(token)],
     );
     if (!rows[0]) return res.status(401).json({ error: "Admin session expired. Please sign in again." });
     req.adminSessionHash = rows[0].token_hash;
+    // Moderators can read and handle reports, and sign out. Everything else needs the owner.
+    const path = req.originalUrl.split("?")[0];
+    if (rows[0].role === "moderator" && req.method !== "GET" && !/\/(support|reports|logout)(\/|$)/.test(path)) {
+      return res.status(403).json({ error: "Moderators can't do that. Ask the owner." });
+    }
     next();
   } catch (error) {
     next(error);
@@ -309,10 +314,14 @@ app.post("/api/admin/login", loginRateLimit, async (req, res, next) => {
     return res.status(503).json({ error: "Admin login is not configured on this server." });
   }
 
-  const valid =
+  const moderatorKey = process.env.MODERATOR_KEY || "";
+  const moderatorEmail = (process.env.MODERATOR_EMAIL || "").trim().toLowerCase();
+  const isModerator = Boolean(moderatorKey && moderatorEmail) &&
+    equalSecret(email, moderatorEmail) && equalSecret(key, moderatorKey);
+  const valid = isModerator || (
     equalSecret(phone, configuredPhone) &&
     equalSecret(email, configuredEmail) &&
-    equalSecret(key, configuredKey);
+    equalSecret(key, configuredKey));
   if (!valid) {
     req.loginAttempt.failures += 1;
     return res.status(401).json({ error: "The phone, email, or admin key is incorrect." });
@@ -326,6 +335,7 @@ app.post("/api/admin/login", loginRateLimit, async (req, res, next) => {
       "INSERT INTO admin_sessions (token_hash, expires_at) VALUES ($1, NOW() + ($2 * INTERVAL '1 millisecond'))",
       [hashToken(token), adminSessionLifetimeMs],
     );
+    if (isModerator) await pool.query("UPDATE admin_sessions SET role = 'moderator' WHERE token_hash = $1", [hashToken(token)]);
     sendAdminCookie(res, token);
     res.json({ authenticated: true });
   } catch (error) {
@@ -808,7 +818,35 @@ app.get("/api/native/users/:userId/key", requireUser, async (req, res, next) => 
   }
 });
 
-app.post("/api/native/messages", requireUser, async (req, res, next) => {
+// Stops messages and calls in either direction once someone is blocked.
+async function notBlocked(req, res, next) {
+  const other = String(req.body?.recipientId || req.body?.calleeId || "");
+  if (!validUserId(other)) return next();
+  try {
+    const { rows } = await pool.query(
+      "SELECT 1 FROM native_blocks WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)",
+      [req.user.id, other]);
+    if (rows[0]) return res.status(403).json({ error: "You can't message or call this person." });
+    next();
+  } catch (error) {
+    next(error);
+  }
+}
+
+app.post("/api/native/block", requireUser, async (req, res, next) => {
+  const other = String(req.body?.userId || "");
+  if (!validUserId(other) || other === req.user.id) return res.status(400).json({ error: "Invalid user." });
+  try {
+    await pool.query(req.body.blocked
+      ? "INSERT INTO native_blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING"
+      : "DELETE FROM native_blocks WHERE blocker_id = $1 AND blocked_id = $2", [req.user.id, other]);
+    res.json({});
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/messages", requireUser, notBlocked, async (req, res, next) => {
   const { messageId, recipientId, envelope } = req.body || {};
   if (!validUserId(messageId) || !validUserId(recipientId) ||
       recipientId === req.user.id || !validNativeEnvelope(envelope) || envelope.context_id != null) {
@@ -858,6 +896,22 @@ app.post("/api/native/messages", requireUser, async (req, res, next) => {
     next(error);
   }
 });
+
+// An administrator can suspend a group or channel: nothing new can be posted in it.
+function notSuspended(table, param) {
+  return async (req, res, next) => {
+    if (!validUserId(req.params[param])) return next();
+    try {
+      const { rows } = await pool.query(`SELECT suspended FROM ${table} WHERE id = $1`, [req.params[param]]);
+      if (rows[0]?.suspended) return res.status(403).json({ error: "This has been suspended by an administrator." });
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+}
+app.use("/api/native/groups/:groupId/messages", notSuspended("chat_groups", "groupId"));
+app.use("/api/native/channels/:channelId/messages", notSuspended("channels", "channelId"));
 
 app.post("/api/native/groups/:groupId/messages", requireUser, async (req, res, next) => {
   const { groupId } = req.params;
@@ -1144,7 +1198,7 @@ function liveCall(id) {
 }
 const isMember = (call, user) => call && (call.from === String(user.id) || call.to === String(user.id));
 
-app.post("/api/native/calls", requireUser, (req, res) => {
+app.post("/api/native/calls", requireUser, notBlocked, (req, res) => {
   const to = String(req.body?.calleeId || "");
   const from = String(req.user.id);
   if (!to || to === from || !validSdp(req.body?.offer)) return res.status(400).json({ error: "Invalid call." });
@@ -1170,6 +1224,15 @@ app.get("/api/native/calls/incoming", requireUser, async (req, res) => {
     }
   }
   res.json({});
+});
+
+// Relay (TURN) settings for networks that block direct calls. Empty when not configured.
+app.get("/api/native/calls/relay", requireUser, (_req, res) => {
+  res.json({
+    url: process.env.TURN_URL || "",
+    username: process.env.TURN_USERNAME || "",
+    credential: process.env.TURN_CREDENTIAL || "",
+  });
 });
 
 app.get("/api/native/calls/:id", requireUser, (req, res) => {
@@ -1287,18 +1350,19 @@ app.post("/api/native/statuses", requireUser, handled(async (req, res) => {
   await pool.query("DELETE FROM native_statuses WHERE created_at < NOW() - INTERVAL '24 hours'");
   const count = await pool.query("SELECT COUNT(*) AS n FROM native_statuses WHERE user_id = $1", [String(req.user.id)]);
   if (Number(count.rows[0].n) >= 10) return res.status(429).json({ error: "You can have 10 statuses at a time." });
-  await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience, video) VALUES ($1, $2, $3, $4, $5, $6)",
-    [randomUUID(), String(req.user.id), text, photo, await statusAudience(req.user.id, audience), video]);
+  await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience, video, background) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    [randomUUID(), String(req.user.id), text, photo, req.body?.only ? audience.map(String) : await statusAudience(req.user.id, audience), video,
+      Math.min(Math.max(Number.parseInt(req.body?.background, 10) || 0, 0), 4)]);
   res.status(201).json({});
 }));
 
 app.get("/api/native/statuses", requireUser, handled(async (req, res) => {
   const me = String(req.user.id);
   const { rows } = await pool.query(
-    `SELECT s.id, s.user_id, s.body, s.photo IS NOT NULL AS has_photo, u.nickname
+    `SELECT s.id, s.user_id, s.background, s.body, s.photo IS NOT NULL AS has_photo, u.nickname
      FROM native_statuses s JOIN users u ON u.id::text = s.user_id
      WHERE ${freshStatus} AND u.banned = FALSE ORDER BY s.created_at DESC LIMIT 100`, [me]);
-  res.json(rows.map((r) => ({ id: r.id, name: r.nickname, text: r.body, userId: r.user_id, hasPhoto: r.has_photo, mine: r.user_id === me })));
+  res.json(rows.map((r) => ({ id: r.id, name: r.nickname, text: r.body, background: r.background, userId: r.user_id, hasPhoto: r.has_photo, mine: r.user_id === me })));
 }));
 
 app.get("/api/native/statuses/:id", requireUser, handled(async (req, res) => {
@@ -1325,6 +1389,58 @@ app.delete("/api/native/statuses/:id", requireUser, handled(async (req, res) => 
   await pool.query("DELETE FROM native_statuses WHERE id = $1 AND user_id = $2", [req.params.id, String(req.user.id)]);
   res.json({});
 }));
+
+app.get("/api/admin/health", requireAdmin, async (_req, res, next) => {
+  try {
+    const started = Date.now();
+    const { rows } = await pool.query(
+      `SELECT (SELECT COUNT(*)::int FROM users) AS users,
+              (SELECT COUNT(*)::int FROM users WHERE last_seen_at > NOW() - INTERVAL '1 day') AS active_today,
+              (SELECT COUNT(*)::int FROM native_inbox) AS waiting_messages,
+              (SELECT COALESCE(SUM(octet_length(data)), 0)::bigint FROM native_files) AS file_bytes,
+              pg_database_size(current_database()) AS database_bytes`);
+    res.json({
+      ...rows[0],
+      database_ms: Date.now() - started,
+      uptime_minutes: Math.round(process.uptime() / 60),
+      memory_mb: Math.round(process.memoryUsage().rss / 1048576),
+      push_configured: Boolean(process.env.FIREBASE_SERVICE_ACCOUNT),
+      relay_configured: Boolean(process.env.TURN_URL),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.get("/api/admin/spaces", requireAdmin, async (_req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT 'group' AS kind, g.id, g.name, g.suspended,
+              (SELECT COUNT(*)::int FROM group_members m WHERE m.group_id = g.id) AS members
+       FROM chat_groups g
+       UNION ALL
+       SELECT 'channel', c.id, c.name, c.suspended,
+              (SELECT COUNT(*)::int FROM channel_subscriptions s WHERE s.channel_id = c.id)
+       FROM channels c
+       ORDER BY members DESC LIMIT 200`);
+    res.json(rows);
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.patch("/api/admin/spaces/:kind/:id", requireAdmin, async (req, res, next) => {
+  const table = { group: "chat_groups", channel: "channels" }[req.params.kind];
+  if (!table || !validUserId(req.params.id) || typeof req.body?.suspended !== "boolean") {
+    return res.status(400).json({ error: "Invalid request." });
+  }
+  try {
+    await pool.query(`UPDATE ${table} SET suspended = $2 WHERE id = $1`, [req.params.id, req.body.suspended]);
+    res.json({});
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/admin/audit", requireAdmin, async (_req, res, next) => {
   try {
@@ -1424,7 +1540,8 @@ const communityHandled = (handler) => (req, res, next) => handler(req, res).catc
 
 app.get("/api/native/communities", requireUser, communityHandled(async (req, res) => {
   const { rows } = await pool.query(
-    `SELECT c.id, c.name, COUNT(m.user_id)::int AS members, BOOL_OR(m.user_id = $1) AS joined
+    `SELECT c.id, c.name, c.category, c.approval, COUNT(m.user_id)::int AS members, BOOL_OR(m.user_id = $1) AS joined,
+            EXISTS (SELECT 1 FROM community_requests r WHERE r.community_id = c.id AND r.user_id = $1) AS requested
      FROM communities c JOIN community_members m ON m.community_id = c.id
      GROUP BY c.id ORDER BY c.name LIMIT 100`, [req.user.id]);
   res.json(rows);
@@ -1435,9 +1552,10 @@ app.post("/api/native/communities", requireUser, communityHandled(async (req, re
   if (!name) return res.status(400).json({ error: "Enter a name." });
   const id = randomUUID();
   await pool.query(
-    `WITH made AS (INSERT INTO communities (id, name, description, owner_id) VALUES ($1, $2, $3, $4) RETURNING id, owner_id)
+    `WITH made AS (INSERT INTO communities (id, name, description, owner_id, category, approval) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id, owner_id)
      INSERT INTO community_members (community_id, user_id) SELECT id, owner_id FROM made`,
-    [id, name, String(req.body?.description || "").slice(0, 280), req.user.id]);
+    [id, name, String(req.body?.description || "").slice(0, 280), req.user.id,
+      String(req.body?.category || "General").slice(0, 20), req.body?.approval === true]);
   res.status(201).json({ id });
 }));
 
@@ -1451,7 +1569,16 @@ async function communityDetail(id, userId) {
      LEFT JOIN chat_groups g ON l.kind = 'group' AND g.id = l.target_id
      LEFT JOIN channels ch ON l.kind = 'channel' AND ch.id = l.target_id
      WHERE l.community_id = $1`, [id]);
-  return { id, name: rows[0].name, description: rows[0].description, owner: rows[0].owner_id === userId, links: links.rows };
+  const owner = rows[0].owner_id === userId;
+  const detail = { id, name: rows[0].name, description: rows[0].description, owner, links: links.rows };
+  if (owner) {
+    const people = async (table) => (await pool.query(
+      `SELECT u.id, u.nickname AS name FROM ${table} t JOIN users u ON u.id = t.user_id WHERE t.community_id = $1 ORDER BY u.nickname LIMIT 500`,
+      [id])).rows;
+    detail.members = (await people("community_members")).map((person) => ({ ...person, owner: person.id === userId }));
+    detail.requests = await people("community_requests");
+  }
+  return detail;
 }
 
 app.get("/api/native/communities/:id", requireUser, communityHandled(async (req, res) => {
@@ -1476,10 +1603,33 @@ app.post("/api/native/communities/:id", requireUser, communityHandled(async (req
   const { id } = req.params;
   const { action, kind, targetId } = req.body || {};
   if (!validUserId(id)) return res.status(400).json({ error: "Invalid community." });
-  const found = await pool.query("SELECT owner_id FROM communities WHERE id = $1", [id]);
+  const found = await pool.query("SELECT owner_id, approval FROM communities WHERE id = $1", [id]);
   if (!found.rows[0]) return res.status(404).json({ error: "Community not found." });
   const owner = found.rows[0].owner_id === req.user.id;
-  if (action === "join") {
+  if (action === "join" && !owner && found.rows[0].approval) {
+    await pool.query(
+      `INSERT INTO community_requests (community_id, user_id) SELECT $1, $2
+       WHERE NOT EXISTS (SELECT 1 FROM community_members WHERE community_id = $1 AND user_id = $2) ON CONFLICT DO NOTHING`,
+      [id, req.user.id]);
+  } else if ((action === "approve" || action === "reject") && owner && validUserId(targetId)) {
+    const asked = await pool.query("DELETE FROM community_requests WHERE community_id = $1 AND user_id = $2 RETURNING user_id", [id, targetId]);
+    if (action === "approve" && asked.rows[0]) {
+      await pool.query("INSERT INTO community_members (community_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, targetId]);
+    }
+  } else if (action === "remove" && owner && validUserId(targetId) && targetId !== req.user.id) {
+    await pool.query("DELETE FROM community_members WHERE community_id = $1 AND user_id = $2", [id, targetId]);
+    await pool.query(
+      `DELETE FROM group_members WHERE user_id = $2 AND group_id IN
+         (SELECT target_id FROM community_links WHERE community_id = $1 AND kind = 'group')`, [id, targetId]);
+    await pool.query(
+      `DELETE FROM channel_subscriptions WHERE user_id = $2 AND role <> 'owner' AND channel_id IN
+         (SELECT target_id FROM community_links WHERE community_id = $1 AND kind = 'channel')`, [id, targetId]);
+  } else if (action === "edit" && owner) {
+    const name = String(req.body?.name || "").trim().slice(0, 48);
+    if (!name) return res.status(400).json({ error: "Enter a name." });
+    await pool.query("UPDATE communities SET name = $2, description = $3 WHERE id = $1",
+      [id, name, String(req.body?.description || "").slice(0, 280)]);
+  } else if (action === "join") {
     await pool.query("INSERT INTO community_members (community_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, req.user.id]);
   } else if (action === "leave" && !owner) {
     await pool.query("DELETE FROM community_members WHERE community_id = $1 AND user_id = $2", [id, req.user.id]);
@@ -1494,6 +1644,50 @@ app.post("/api/native/communities/:id", requireUser, communityHandled(async (req
   await addToLinked(id);
   res.json({});
 }));
+
+// Group voice calls. Rooms live in memory; audio goes phone to phone.
+const rooms = new Map();
+function liveRoom(groupId) {
+  const room = rooms.get(groupId) || new Map();
+  for (const [id, member] of room) if (Date.now() - member.seen > 12000) room.delete(id);
+  rooms.set(groupId, room);
+  return room;
+}
+
+app.post("/api/native/rooms/:groupId/:action", requireUser, async (req, res, next) => {
+  const { groupId, action } = req.params;
+  const me = String(req.user.id);
+  if (!validUserId(groupId)) return res.status(400).json({ error: "Invalid group." });
+  try {
+    const found = await pool.query("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2", [groupId, req.user.id]);
+    if (!found.rows[0]) return res.status(403).json({ error: "You are not in this group." });
+    const room = liveRoom(groupId);
+    if (action === "join") {
+      if (!room.has(me) && room.size >= 4) return res.status(409).json({ error: "This call is full (4 people)." });
+      const others = [...room.keys()].filter((id) => id !== me);
+      room.set(me, { name: req.user.nickname || req.user.username || "Member", seen: Date.now(), mail: [] });
+      return res.json({ others });
+    }
+    if (action === "leave") {
+      room.delete(me);
+      return res.json({});
+    }
+    const self = room.get(me);
+    if (!self) return res.status(409).json({ error: "You left this call. Join again." });
+    self.seen = Date.now();
+    if (action === "signal") {
+      const { to, type, sdp } = req.body || {};
+      const target = room.get(String(to));
+      if (target && ["offer", "answer"].includes(type) && typeof sdp === "string" && sdp.length < 100000 && target.mail.length < 20) {
+        target.mail.push({ from: me, type, sdp });
+      }
+      return res.json({});
+    }
+    res.json({ members: [...room].map(([id, member]) => ({ id, name: member.name })), signals: self.mail.splice(0) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {
@@ -2200,7 +2394,7 @@ app.get("/api/native/support", requireUser, async (req, res, next) => {
 app.get("/api/admin/support", requireAdmin, async (_req, res, next) => {
   try {
     const { rows } = await pool.query(
-      `SELECT s.id, s.category, s.body, s.status, s.reply, s.created_at, u.username
+      `SELECT s.id, s.category, s.body, s.status, s.reply, s.assignee, s.note, s.created_at, u.username
        FROM support_reports s JOIN users u ON u.id = s.user_id ORDER BY s.created_at DESC LIMIT 100`);
     res.json(rows);
   } catch (error) {
@@ -2214,8 +2408,9 @@ app.patch("/api/admin/support/:id", requireAdmin, async (req, res, next) => {
     return res.status(400).json({ error: "Invalid update." });
   }
   try {
-    await pool.query("UPDATE support_reports SET status = $2, reply = $3, updated_at = NOW() WHERE id = $1",
-      [req.params.id, status, String(req.body?.reply || "").slice(0, 2000)]);
+    await pool.query("UPDATE support_reports SET status = $2, reply = $3, assignee = $4, note = $5, updated_at = NOW() WHERE id = $1",
+      [req.params.id, status, String(req.body?.reply || "").slice(0, 2000),
+        String(req.body?.assignee || "").slice(0, 60), String(req.body?.note || "").slice(0, 2000)]);
     res.json({});
   } catch (error) {
     next(error);

@@ -37,6 +37,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private val web = OkHttpClient()
+private val backgrounds = listOf(Color(0xFF1A2150), Color(0xFF6D28D9), Color(0xFF0369A1), Color(0xFF9D174D), Color(0xFF065F46))
 private val Ink = Color(0xFFEAF0FF)
 private val Muted = Color(0xFFA6B5D8)
 
@@ -67,7 +68,7 @@ private fun smallPhoto(context: Context, uri: Uri): String {
 
 /** Status updates disappear after 24 hours. */
 @Composable
-fun StatusPage(token: String, audience: List<String>, onReply: (String, String, String) -> Unit) {
+fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (String, String, String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var feed by remember { mutableStateOf(emptyList<JSONObject>()) }
@@ -88,7 +89,7 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
         scope.launch {
             busy = true
             try {
-                val body = JSONObject().put("text", draft.trim()).put("audience", JSONArray(audience))
+                val body = JSONObject().put("text", draft.trim()).put("audience", JSONArray(people.map { it.first }.filter { it !in hidden })).put("only", hidden.isNotEmpty()).put("background", background)
                 if (photo != null) body.put("photo", withContext(Dispatchers.IO) { smallPhoto(context, photo) })
                 call(token, "statuses", "POST", body)
                 draft = ""; reload++
@@ -98,6 +99,8 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { if (it != null) post(it) }
     var reply by remember(open) { mutableStateOf("") }
+    var background by remember { mutableStateOf(0) }
+    var hidden by remember { mutableStateOf(emptySet<String>()) }
     val videoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) scope.launch {
             busy = true
@@ -115,13 +118,14 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
                         Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
                     }
                 }
-                call(token, "statuses", "POST", JSONObject().put("text", draft.trim()).put("audience", JSONArray(audience)).put("video", video))
+                call(token, "statuses", "POST", JSONObject().put("text", draft.trim()).put("audience", JSONArray(people.map { it.first }.filter { it !in hidden })).put("only", hidden.isNotEmpty()).put("background", background).put("video", video))
                 draft = ""; reload++
             } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(context, e) }
             busy = false
         }
     }
     var composing by remember { mutableStateOf(false) }
+    var choosing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
             item {
@@ -171,6 +175,23 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
                 OutlinedTextField(draft, { draft = it.take(500) }, placeholder = { Text("What's on your mind?") })
                 TextButton(onClick = { composing = false; picker.launch("image/*") }) { Text("Choose a photo") }
                 TextButton(onClick = { composing = false; videoPicker.launch("video/*") }) { Text("Choose a video (up to 6 MB)") }
+                Text("Background", fontSize = 12.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    backgrounds.forEachIndexed { index, color ->
+                        Box(Modifier.size(if (background == index) 36.dp else 28.dp).background(color, CircleShape).clickable { background = index })
+                    }
+                }
+                TextButton(onClick = { choosing = !choosing }) {
+                    Text(if (hidden.isEmpty()) "Who can see: all my contacts" else "Hidden from ${hidden.size}")
+                }
+                if (choosing) LazyColumn(Modifier.heightIn(max = 180.dp)) {
+                    items(people) { (id, name) ->
+                        TextButton(onClick = { hidden = if (id in hidden) hidden - id else hidden + id }) {
+                            Text((if (id in hidden) "✕ " else "✓ ") + name)
+                        }
+                    }
+                }
+                Text("Type first to add a caption to a photo or video.", fontSize = 11.sp)
                 Text("Visible to your contacts for 24 hours. Status is not end-to-end encrypted.", fontSize = 11.sp)
             }
         },
@@ -211,7 +232,8 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
                             },
                         )
                     }
-                    Text(item.getString("text"), fontSize = 18.sp)
+                    val shade = backgrounds[item.optInt("background").coerceIn(0, backgrounds.lastIndex)]
+                    Text(item.getString("text"), fontSize = 18.sp, color = Color.White, modifier = Modifier.fillMaxWidth().background(shade).padding(14.dp))
                     if (!item.getBoolean("mine")) {
                         OutlinedTextField(reply, { reply = it.take(500) }, placeholder = { Text("Reply…") })
                         TextButton(enabled = reply.isNotBlank(), onClick = {

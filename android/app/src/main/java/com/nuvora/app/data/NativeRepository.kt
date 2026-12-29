@@ -39,6 +39,7 @@ class NativeRepository(
     private val api: MessagingApi,
 ) {
     private val authorization = "Bearer ${account.token}"
+    private val appContext = context.applicationContext
     private val dao = NuvoraDatabase.get(context).nativeDao()
     private val crypto = NativeCrypto(account.id)
     private val gson = Gson()
@@ -256,6 +257,10 @@ class NativeRepository(
 
     private suspend fun applyControl(senderId: String, text: String) {
         val parts = text.split(":", limit = 3)
+        if (parts[0] == "nvtimer" && senderId != account.id) {
+            parts.getOrNull(1)?.toLongOrNull()?.let { com.nuvora.app.ChatTools.setTimer(appContext, senderId, it) }
+            return
+        }
         val replacement = when {
             parts[0] == "nvdel" && parts.size >= 2 -> "🚫 This message was deleted"
             parts[0] == "nvedit" && parts.size == 3 -> parts[2] + "  (edited)"

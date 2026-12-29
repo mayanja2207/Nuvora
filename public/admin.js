@@ -411,17 +411,23 @@ async function loadSupport() {
       for (const value of ["New", "In Progress", "Resolved"]) status.add(new Option(value, value, false, value === report.status));
       const reply = document.createElement("input");
       reply.value = report.reply || "";
+      const assignee = document.createElement("input");
+      assignee.value = report.assignee || "";
+      assignee.placeholder = "Assigned to";
+      const note = document.createElement("input");
+      note.value = report.note || "";
+      note.placeholder = "Internal note";
       const save = document.createElement("button");
       save.textContent = "Save";
       save.addEventListener("click", async () => {
         try {
-          await adminApi(`/api/admin/support/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: status.value, reply: reply.value }) });
+          await adminApi(`/api/admin/support/${report.id}`, { method: "PATCH", body: JSON.stringify({ status: status.value, reply: reply.value, assignee: assignee.value, note: note.value }) });
           save.textContent = "Saved";
         } catch (error) {
           save.textContent = error.message;
         }
       });
-      cell(`@${report.username}`); cell(report.category); cell(report.body); cell(status); cell(reply); cell(save);
+      cell(`@${report.username}`); cell(report.category); cell(report.body); cell(status); cell(reply); cell(assignee); cell(note); cell(save);
       return row;
     }));
   } catch (error) {
@@ -444,3 +450,47 @@ auditButton.addEventListener("click", async () => {
   }
 });
 document.querySelector("#admin-error").after(auditButton, auditList);
+
+const healthButton = document.createElement("button");
+healthButton.type = "button";
+healthButton.textContent = "System health";
+const spacesButton = document.createElement("button");
+spacesButton.type = "button";
+spacesButton.textContent = "Groups and channels";
+const panel = document.createElement("div");
+healthButton.addEventListener("click", async () => {
+  try {
+    const health = await adminApi("/api/admin/health");
+    const list = document.createElement("pre");
+    list.textContent = Object.entries(health).map(([key, value]) => `${key.replaceAll("_", " ")}: ${value}`).join("\n");
+    panel.replaceChildren(list);
+  } catch (error) {
+    panel.textContent = error.message;
+  }
+});
+async function showSpaces() {
+  try {
+    const spaces = await adminApi("/api/admin/spaces");
+    panel.replaceChildren(...spaces.map((space) => {
+      const line = document.createElement("p");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = space.suspended ? "Restore" : "Suspend";
+      button.addEventListener("click", async () => {
+        if (!window.confirm(`${button.textContent} ${space.name}?`)) return;
+        try {
+          await adminApi(`/api/admin/spaces/${space.kind}/${space.id}`, { method: "PATCH", body: JSON.stringify({ suspended: !space.suspended }) });
+          await showSpaces();
+        } catch (error) {
+          panel.textContent = error.message;
+        }
+      });
+      line.append(`${space.kind}: ${space.name} (${space.members} members) `, button);
+      return line;
+    }));
+  } catch (error) {
+    panel.textContent = error.message;
+  }
+}
+spacesButton.addEventListener("click", showSpaces);
+document.querySelector("#admin-error").after(healthButton, spacesButton, panel);

@@ -31,14 +31,15 @@ class PushService : FirebaseMessagingService() {
                     val store = SessionStore(applicationContext)
                     val repository = NativeRepository(applicationContext, store.restore()!!, ApiClient.create(store).api())
                     repository.syncInbox()
-                    val id = repository.unreadCounts().keys.lastOrNull() ?: return@withTimeout "New message"
+                    val id = repository.unreadCounts().keys.lastOrNull { !ChatTools.muted(applicationContext, it) }
+                        ?: return@withTimeout ""
                     val preview = repository.previews()[id] ?: "New message"
                     val name = runCatching { repository.loadContact(id).nickname }.getOrDefault("Group")
                     name + ": " + fileLabel(preview)
                 }
             }
         }.getOrDefault("New message")
-        Notify.show(applicationContext, text)
+        if (text.isNotEmpty()) Notify.show(applicationContext, text)
     }
 }
 

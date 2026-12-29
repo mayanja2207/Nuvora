@@ -35,7 +35,13 @@ object Notify {
         )
         val call = builder.setSmallIcon(android.R.drawable.sym_call_incoming).setContentTitle("Incoming NUVORA call")
             .setContentText("Tap to answer").setCategory(android.app.Notification.CATEGORY_CALL)
-            .setContentIntent(open).setFullScreenIntent(open, true).setAutoCancel(true).build()
+            .setContentIntent(open).setFullScreenIntent(
+                PendingIntent.getActivity(
+                    context, 2, Intent(context, IncomingCallActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+                true,
+            ).setAutoCancel(true).build()
         call.flags = call.flags or android.app.Notification.FLAG_INSISTENT
         if (Build.VERSION.SDK_INT >= 26) call.extras.putBoolean("nuvora.call", true)
         runCatching { manager.notify(2, call) }

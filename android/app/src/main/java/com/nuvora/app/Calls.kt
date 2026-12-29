@@ -52,7 +52,7 @@ private suspend fun api(token: String, path: String, body: JSONObject? = null): 
 }
 
 /** One call connection. Audio travels phone to phone, using a free public STUN server. */
-private class Voice(context: Context, val video: Boolean) {
+private class Voice(context: Context, val video: Boolean, servers: JSONObject?) {
     private val egl = EglBase.create()
     private var camera: CameraVideoCapturer? = null
     private var helper: SurfaceTextureHelper? = null
@@ -78,8 +78,13 @@ private class Voice(context: Context, val video: Boolean) {
             .setVideoDecoderFactory(DefaultVideoDecoderFactory(egl.eglBaseContext))
             .createPeerConnectionFactory()
         if (video) remoteView = SurfaceViewRenderer(context).also { it.init(egl.eglBaseContext, null) }
-        val ice = PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
-        peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(listOf(ice)), object : PeerConnection.Observer {
+        val ice = mutableListOf(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer())
+        val relay = servers?.optString("url").orEmpty()
+        if (relay.isNotEmpty()) ice.add(
+            PeerConnection.IceServer.builder(relay.split(",")).setUsername(servers!!.optString("username"))
+                .setPassword(servers.optString("credential")).createIceServer(),
+        )
+        peer = factory.createPeerConnection(PeerConnection.RTCConfiguration(ice), object : PeerConnection.Observer {
             override fun onIceGatheringChange(s: PeerConnection.IceGatheringState) { if (s == PeerConnection.IceGatheringState.COMPLETE) gathered.complete(Unit) }
             override fun onIceConnectionChange(s: PeerConnection.IceConnectionState) { if (s == PeerConnection.IceConnectionState.FAILED) failed = true }
             override fun onSignalingChange(s: PeerConnection.SignalingState) {}
@@ -238,7 +243,8 @@ fun CallHost(token: String) {
         var voice: Voice? = null
         var id = current.id
         try {
-            val v = Voice(context.applicationContext, current.video).also { voice = it }
+            val relay = runCatching { api(token, "/relay") }.getOrNull()
+            val v = Voice(context.applicationContext, current.video, relay).also { voice = it }
             engine = v
             if (current.incoming) {
                 status = "Connecting…"

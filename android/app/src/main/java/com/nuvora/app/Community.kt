@@ -2,6 +2,8 @@ package com.nuvora.app
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -33,6 +35,7 @@ private suspend fun communityCall(token: String, path: String, body: JSONObject?
 }
 
 private fun objects(list: JSONArray) = (0 until list.length()).map { list.getJSONObject(it) }
+private val categories = listOf("General", "Education", "Technology", "Entertainment", "Business", "Gaming", "Sports")
 
 /** Communities gather related groups and channels in one place. */
 @Composable
@@ -44,6 +47,11 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
     var name by remember { mutableStateOf("") }
     var about by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf("General") }
+    var approval by remember { mutableStateOf(false) }
+    var editName by remember(open) { mutableStateOf(open?.optString("name").orEmpty()) }
+    var editAbout by remember(open) { mutableStateOf(open?.optString("description").orEmpty()) }
     fun run(action: suspend () -> Unit) {
         scope.launch {
             try { action(); message = "" }
@@ -56,19 +64,20 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
         Banner("Find your people", "Join communities", "Create") { creating = true }
         if (message.isNotEmpty()) Text(message, color = Color(0xFFFF6B6B))
+        LazyRow { items(categories) { item -> TextButton(onClick = { filter = if (filter == item) "" else item }) { Text(if (filter == item) "● $item" else item) } } }
         listOf("Your communities" to true, "Discover" to false).forEach { (title, joined) ->
             Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
-            list.filter { it.getBoolean("joined") == joined }.forEach { item ->
+            list.filter { it.getBoolean("joined") == joined && (filter.isEmpty() || it.optString("category") == filter) }.forEach { item ->
                 Row(Modifier.fillMaxWidth().clickable { if (joined) run { open = JSONObject(communityCall(token, "/" + item.getString("id"))) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ring(item.getString("name"))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.getString("name"), color = Color.White)
-                        Text("${item.getInt("members")} members", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                        Text("${item.getInt("members")} members · ${item.optString("category")}", color = Color(0xFFA6B5D8), fontSize = 12.sp)
                     }
-                    if (!joined) Button(onClick = {
+                    if (!joined) Button(enabled = !item.optBoolean("requested"), onClick = {
                         run { communityCall(token, "/" + item.getString("id"), JSONObject().put("action", "join")); reload(); onChanged() }
-                    }) { Text("Join") }
+                    }) { Text(if (item.optBoolean("requested")) "Requested" else if (item.optBoolean("approval")) "Ask to join" else "Join") }
                 }
             }
         }
@@ -80,12 +89,17 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
             Column {
                 OutlinedTextField(name, { name = it.take(48) }, label = { Text("Name") })
                 OutlinedTextField(about, { about = it.take(280) }, label = { Text("Description") })
+                LazyRow { items(categories) { item -> TextButton(onClick = { category = item }) { Text(if (category == item) "● $item" else item) } } }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Approve who joins", Modifier.weight(1f))
+                    Switch(approval, { approval = it })
+                }
             }
         },
         confirmButton = {
             TextButton(enabled = name.isNotBlank(), onClick = {
                 creating = false
-                run { communityCall(token, "", JSONObject().put("name", name).put("description", about)); name = ""; about = ""; reload() }
+                run { communityCall(token, "", JSONObject().put("name", name).put("description", about).put("category", category).put("approval", approval)); name = ""; about = ""; reload() }
             }) { Text("Create") }
         },
         dismissButton = { TextButton(onClick = { creating = false }) { Text("Cancel") } },
@@ -106,6 +120,28 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
                     Text("Linked groups and channels", color = Color.White, modifier = Modifier.padding(top = 10.dp))
                     objects(detail.getJSONArray("links")).forEach { Text("• ${it.getString("name")} (${it.getString("kind")})", color = Color.White) }
                     if (owner) {
+                        OutlinedTextField(editName, { editName = it.take(48) }, label = { Text("Name") })
+                        OutlinedTextField(editAbout, { editAbout = it.take(280) }, label = { Text("Description") })
+                        TextButton(enabled = editName.isNotBlank(), onClick = {
+                            run {
+                                communityCall(token, "/$id", JSONObject().put("action", "edit").put("name", editName).put("description", editAbout))
+                                open = JSONObject(communityCall(token, "/$id")); reload()
+                            }
+                        }) { Text("Save changes") }
+                        objects(detail.optJSONArray("requests") ?: JSONArray()).forEach { person ->
+                            Text(person.getString("name") + " wants to join", color = Color.White)
+                            Row {
+                                TextButton(onClick = { act("approve", target = person.getString("id")) }) { Text("Approve") }
+                                TextButton(onClick = { act("reject", target = person.getString("id")) }) { Text("Reject") }
+                            }
+                        }
+                        Text("Members", color = Color.White)
+                        objects(detail.optJSONArray("members") ?: JSONArray()).forEach { person ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(person.getString("name"), color = Color.White, modifier = Modifier.weight(1f))
+                                if (!person.getBoolean("owner")) TextButton(onClick = { act("remove", target = person.getString("id")) }) { Text("Remove") }
+                            }
+                        }
                         Text("Add one of yours. Members who join get access to it.", color = Color(0xFFA6B5D8), fontSize = 12.sp)
                         groups.forEach { (groupId, groupName) -> TextButton(onClick = { act("link", "group", groupId) }) { Text("+ group: $groupName") } }
                         channels.forEach { (channelId, channelName) -> TextButton(onClick = { act("link", "channel", channelId) }) { Text("+ channel: $channelName") } }
@@ -121,9 +157,13 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
 fun PremiumDialog(onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("👑 NUVORA Premium") },
+        title = { Text("NUVORA Premium") },
         text = {
             Column {
+                androidx.compose.foundation.Image(
+                    androidx.compose.ui.res.painterResource(R.drawable.art_premium), contentDescription = "Premium badge",
+                    modifier = Modifier.fillMaxWidth().height(160.dp),
+                )
                 Text(if (Membership.premium) "You are a Premium member." else "Premium is granted by the NUVORA administrator.")
                 Spacer(Modifier.height(8.dp))
                 Text("✓ Hide your read receipts and last seen, and still see others'.")

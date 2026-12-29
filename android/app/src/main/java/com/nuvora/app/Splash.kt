@@ -14,10 +14,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-fun isControl(text: String) = text.startsWith(REACT_PREFIX) || text.startsWith("nvdel:") || text.startsWith("nvedit:")
+fun isControl(text: String) = text.startsWith(REACT_PREFIX) || text.startsWith("nvtimer:") || text.startsWith("nvdel:") || text.startsWith("nvedit:")
 
 @Composable
 fun Splash() {
+    Box(Modifier.fillMaxSize().background(Color(0xFF030624))) {
+        Image(
+            painterResource(R.drawable.art_splash), contentDescription = "NUVORA Premium",
+            contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun DrawnSplash() {
     Column(Modifier.fillMaxSize().nebula(), Arrangement.Center, Alignment.CenterHorizontally) {
         Image(painterResource(R.drawable.nuvora_logo), contentDescription = "NUVORA", modifier = Modifier.size(150.dp))
         Text("NUVORA", color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.ExtraBold)
