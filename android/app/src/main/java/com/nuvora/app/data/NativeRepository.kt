@@ -198,7 +198,7 @@ class NativeRepository(
         return try {
             api.sendEncrypted(authorization, QueuedMessage(messageId, recipientId, envelope))
             dao.updateStatus(account.id, messageId, "sent")
-            "Message sent securely. Delivery is pending."
+            ""
         } catch (error: Exception) {
             if (error is HttpException && error.code() !in 500..599) throw error
             "Saved on this device. It will retry when the connection returns."
@@ -247,7 +247,7 @@ class NativeRepository(
         return try {
             api.sendEncryptedGroupMessage(authorization, groupId, queued)
             dao.updateStatus(account.id, messageId, "sent")
-            "Encrypted group message sent. Delivery is pending."
+            ""
         } catch (error: Exception) {
             if (error is HttpException && error.code() !in 500..599) throw error
             "Saved on this device. It will retry when the connection returns."
@@ -280,8 +280,8 @@ class NativeRepository(
                     "⚠ This message is from an account that no longer exists."
                 } catch (error: kotlinx.coroutines.CancellationException) {
                     throw error
-                } catch (_: Exception) {
-                    "⚠ This message couldn't be decrypted. Ask the sender to send it again."
+                } catch (failure: Exception) {
+                    "⚠ This message couldn't be decrypted (" + failure.javaClass.simpleName + "). Ask the sender to send it again."
                 }
                 dao.saveMessage(
                     NativeMessageEntity(
@@ -498,8 +498,8 @@ class NativeRepository(
                 api.sendEncryptedGroupMessage(authorization, conversationId, queued)
             }
             dao.updateStatus(account.id, messageId, "sent")
-            if (type == "channel") "Encrypted channel post sent. Delivery is pending."
-            else "Encrypted group message sent. Delivery is pending."
+            if (type == "channel") ""
+            else ""
         } catch (error: Exception) {
             if (error is HttpException && error.code() !in 500..599) throw error
             "Saved on this device. It will retry when the connection returns."

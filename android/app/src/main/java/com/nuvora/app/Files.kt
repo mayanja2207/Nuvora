@@ -244,6 +244,10 @@ fun AttachButton(token: String, peerId: String, enabled: Boolean, onSend: (Strin
                     context.contentResolver.query(uri, null, null, null, null)?.use {
                         if (it.moveToFirst()) name = it.getString(it.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
                     }
+                    if (!name.contains('.')) {
+                        val type = context.contentResolver.getType(uri)
+                        android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(type)?.let { name = "$name.$it" }
+                    }
                     val plain = ByteArrayOutputStream()
                     context.contentResolver.openInputStream(uri)!!.use { input ->
                         val chunk = ByteArray(65536)
@@ -316,8 +320,8 @@ fun FileBubble(token: String, text: String, outgoing: Boolean, senderName: Strin
         }
     }
     val name = info.optString("name")
-    val voice = name.startsWith("voice-")
     val extension = name.substringAfterLast('.').lowercase()
+    val voice = name.startsWith("voice-") || extension in setOf("mp3", "m4a", "aac", "ogg", "opus", "wav", "amr", "flac")
     var player by remember { mutableStateOf<android.media.MediaPlayer?>(null) }
     DisposableEffect(Unit) { onDispose { player?.release() } }
     var position by remember { mutableStateOf(0) }
@@ -381,6 +385,7 @@ fun FileBubble(token: String, text: String, outgoing: Boolean, senderName: Strin
                 Text("${info.optLong("size") / 1024} KB", color = Color(0xFFA6B5D8), fontSize = 11.sp)
                 if (!outgoing) TextButton(onClick = { save.launch(name) }) { Text("⬇ Save to phone", color = Color.White) }
             }
+            if (voice && !name.startsWith("voice-")) Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1)
             status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 11.sp) }
         }
     }

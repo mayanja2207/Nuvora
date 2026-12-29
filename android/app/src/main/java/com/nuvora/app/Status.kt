@@ -12,6 +12,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -117,28 +121,61 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
             busy = false
         }
     }
-    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        OutlinedTextField(draft, { draft = it.take(500) }, Modifier.fillMaxWidth(), placeholder = { Text("What's on your mind?") })
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { post(null) }, enabled = !busy && draft.isNotBlank()) { Text("Post text") }
-            Button(onClick = { picker.launch("image/*") }, enabled = !busy) { Text("📷 Photo") }
-            Button(onClick = { videoPicker.launch("video/*") }, enabled = !busy) { Text("🎬 Video") }
-        }
-        Text("Shared with your contacts for 24 hours. Status is not end-to-end encrypted.", color = Muted, fontSize = 11.sp)
-        Text("Recent updates", color = Ink, modifier = Modifier.padding(top = 10.dp))
-        LazyColumn(Modifier.weight(1f)) {
-            items(feed, key = { it.getString("id") }) { item ->
+    var composing by remember { mutableStateOf(false) }
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+            item {
+                Row(
+                    Modifier.fillMaxWidth().background(Color(0xFF111A4A), RoundedCornerShape(18.dp)).clickable { composing = true }.padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Ring("+")
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        Text("My Status", color = Ink, fontSize = 17.sp)
+                        Text(if (busy) "Posting…" else "Tap to add status", color = Muted, fontSize = 13.sp)
+                    }
+                }
+                Text("Recent Updates", color = Ink, fontSize = 17.sp, modifier = Modifier.padding(vertical = 12.dp))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(feed.filter { !it.getBoolean("mine") }.distinctBy { it.getString("userId") }, key = { it.getString("id") }) { item ->
+                        Column(Modifier.clickable { open = item }, horizontalAlignment = Alignment.CenterHorizontally) {
+                            Ring(item.getString("name"))
+                            Text(item.getString("name").take(10), color = Ink, fontSize = 12.sp)
+                        }
+                    }
+                }
+                Text("All updates", color = Ink, fontSize = 17.sp, modifier = Modifier.padding(vertical = 12.dp))
+            }
+            items(feed, key = { "row" + it.getString("id") }) { item ->
                 Row(Modifier.fillMaxWidth().clickable { open = item }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ring(item.getString("name"))
                     Spacer(Modifier.width(12.dp))
                     Column {
-                    Text(if (item.getBoolean("mine")) "My status" else item.getString("name"), color = Ink, fontSize = 16.sp)
-                    Text(if (item.getBoolean("hasPhoto")) "Photo" else item.getString("text"), color = Muted, maxLines = 1)
+                        Text(if (item.getBoolean("mine")) "My status" else item.getString("name"), color = Ink, fontSize = 16.sp)
+                        Text(if (item.getBoolean("hasPhoto")) "Photo" else item.getString("text").ifEmpty { "Video" }, color = Muted, maxLines = 1)
                     }
                 }
             }
         }
+        Box(
+            Modifier.align(Alignment.BottomEnd).padding(18.dp).size(60.dp).background(NeonBrush, CircleShape).clickable { picker.launch("image/*") },
+            contentAlignment = Alignment.Center,
+        ) { Text("📷", fontSize = 24.sp) }
     }
+    if (composing) AlertDialog(
+        onDismissRequest = { composing = false },
+        title = { Text("Add status") },
+        text = {
+            Column {
+                OutlinedTextField(draft, { draft = it.take(500) }, placeholder = { Text("What's on your mind?") })
+                TextButton(onClick = { composing = false; picker.launch("image/*") }) { Text("Choose a photo") }
+                TextButton(onClick = { composing = false; videoPicker.launch("video/*") }) { Text("Choose a video (up to 6 MB)") }
+                Text("Visible to your contacts for 24 hours. Status is not end-to-end encrypted.", fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(enabled = draft.isNotBlank() && !busy, onClick = { composing = false; post(null) }) { Text("Post text") } },
+    )
     open?.let { item ->
         var detail by remember(item) { mutableStateOf<JSONObject?>(null) }
         LaunchedEffect(item) {
@@ -167,6 +204,7 @@ fun StatusPage(token: String, audience: List<String>, onReply: (String, String, 
                             modifier = Modifier.fillMaxWidth().height(300.dp),
                             factory = { viewContext ->
                                 android.widget.VideoView(viewContext).apply {
+                                    setZOrderOnTop(true)
                                     setVideoPath(clip.absolutePath)
                                     setOnPreparedListener { start() }
                                 }

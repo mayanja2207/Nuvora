@@ -1,6 +1,9 @@
 package com.nuvora.app
 
 import androidx.compose.runtime.Composable
+import com.nuvora.app.data.ApiClient
+import com.nuvora.app.data.NativeRepository
+import com.nuvora.app.data.SessionStore
 import androidx.compose.runtime.LaunchedEffect
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -16,7 +19,26 @@ import org.json.JSONObject
 /** Wakes the phone when something arrives. The push carries no message text. */
 class PushService : FirebaseMessagingService() {
     override fun onMessageReceived(message: RemoteMessage) {
-        Notify.show(applicationContext, if (message.data["type"] == "call") "Incoming call. Tap to answer." else "New message")
+        if (Notify.foreground) return
+        if (message.data["type"] == "call") {
+            Notify.ring(applicationContext)
+            return
+        }
+        // The push holds no text. Fetch and decrypt here, on the phone.
+        val text = runCatching {
+            kotlinx.coroutines.runBlocking {
+                kotlinx.coroutines.withTimeout(8000) {
+                    val store = SessionStore(applicationContext)
+                    val repository = NativeRepository(applicationContext, store.restore()!!, ApiClient.create(store).api())
+                    repository.syncInbox()
+                    val id = repository.unreadCounts().keys.lastOrNull() ?: return@withTimeout "New message"
+                    val preview = repository.previews()[id] ?: "New message"
+                    val name = runCatching { repository.loadContact(id).nickname }.getOrDefault("Group")
+                    name + ": " + fileLabel(preview)
+                }
+            }
+        }.getOrDefault("New message")
+        Notify.show(applicationContext, text)
     }
 }
 

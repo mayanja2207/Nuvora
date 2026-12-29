@@ -24,6 +24,10 @@ class NativeCrypto(private val accountId: String) {
             .digest(Base64.decode(publicKey, Base64.NO_WRAP))
             .joinToString("") { "%02X".format(it.toInt() and 0xFF) }
 
+    private val OAEP = javax.crypto.spec.OAEPParameterSpec(
+        "SHA-256", "MGF1", java.security.spec.MGF1ParameterSpec.SHA1, javax.crypto.spec.PSource.PSpecified.DEFAULT,
+    )
+
     fun publicKey(): String {
         val store = keyStore()
         if (!store.containsAlias(rsaAlias)) {
@@ -65,7 +69,7 @@ class NativeCrypto(private val accountId: String) {
         val encryptedContent = contentCipher.doFinal(plaintext.toByteArray(Charsets.UTF_8))
 
         val keyCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
-        keyCipher.init(Cipher.ENCRYPT_MODE, remoteKey)
+        keyCipher.init(Cipher.ENCRYPT_MODE, remoteKey, OAEP)
         val encryptedKey = keyCipher.doFinal(messageKey.encoded)
         val unsigned = NativeEnvelope(
             key = Base64.encodeToString(encryptedKey, Base64.NO_WRAP),
@@ -107,7 +111,7 @@ class NativeCrypto(private val accountId: String) {
         }
         val privateKey = privateKey()
         val keyCipher = Cipher.getInstance("RSA/ECB/OAEPWithSHA-256AndMGF1Padding")
-        keyCipher.init(Cipher.DECRYPT_MODE, privateKey)
+        keyCipher.init(Cipher.DECRYPT_MODE, privateKey, OAEP)
         val keyBytes = keyCipher.doFinal(Base64.decode(envelope.key, Base64.NO_WRAP))
         val key = javax.crypto.spec.SecretKeySpec(keyBytes, "AES")
 

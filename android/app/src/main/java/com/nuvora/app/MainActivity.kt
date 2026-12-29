@@ -227,7 +227,13 @@ class MainActivity : ComponentActivity() {
         Prefs.load(applicationContext)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
         setContent {
-            MaterialTheme {
+            MaterialTheme(
+                colorScheme = androidx.compose.material3.darkColorScheme(
+                    primary = Blue, onPrimary = Color.White, secondary = Violet, background = Midnight,
+                    surface = Color(0xFF10163A), surfaceContainer = Color(0xFF10163A), onSurface = Color(0xFFEAF0FF),
+                    onBackground = Color(0xFFEAF0FF), onSurfaceVariant = Color(0xFFA6B5D8),
+                ),
+            ) {
                 Surface(Modifier.fillMaxSize(), color = Midnight) {
                     NuvoraApp(accountViewModel)
                     LockGate()
@@ -2254,7 +2260,7 @@ private fun GroupConversationScreen(
                     )
                 }
             }
-            TextButton(onClick = { managing = true }, modifier = Modifier.fillMaxWidth()) { Text("⚙ Manage members and settings", color = ElectricBlue) }
+            TextButton(onClick = { managing = true }, modifier = Modifier.fillMaxWidth()) { Text("ⓘ Info, members and settings", color = ElectricBlue) }
             HorizontalDivider(color = Color(0xFF1D2A4E))
 
             if (state.messages.isEmpty()) {

@@ -1,6 +1,12 @@
 package com.nuvora.app
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -49,45 +55,54 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
     LaunchedEffect(id) { request(null) }
     fun act(action: String, userId: String = "", value: String = "") =
         request(JSONObject().put("action", action).put("userId", userId).put("value", value))
-    AlertDialog(
-        onDismissRequest = onClose,
-        title = { Text(info?.optString("name") ?: "Settings") },
-        text = {
+    var newMember by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF070B24)).verticalScroll(rememberScrollState()).padding(18.dp)) {
+            TextButton(onClick = onClose) { Text("‹ Back") }
             val data = info
-            Column {
-                if (error.isNotEmpty()) Text(error)
-                if (data != null) {
-                    val role = data.getString("role")
-                    val manager = role == "owner" || role == "admin"
-                    if (manager) {
-                        OutlinedTextField(name, { name = it.take(48) }, label = { Text("New name") }, singleLine = true)
-                        TextButton(onClick = { act("rename", value = name) }, enabled = name.isNotBlank()) { Text("Rename") }
-                        if (kind == "group") Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Only admins can send", Modifier.weight(1f))
-                            Switch(data.getBoolean("adminsOnly"), { act("adminsOnly", value = it.toString()) })
+            if (error.isNotEmpty()) Text(error, color = Color(0xFFFF6B6B))
+            if (data == null) Text("Loading…", color = Color.White) else {
+                val role = data.getString("role")
+                val manager = role == "owner" || role == "admin"
+                val members = data.getJSONArray("members")
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    FacePhoto(data.getString("name"), null, 110)
+                    Text(data.getString("name"), color = Color.White, fontSize = 24.sp)
+                    Text((if (kind == "group") "Group · " else "Channel · ") + data.getInt("count") + " members", color = Color(0xFFA6B5D8))
+                }
+                if (manager) {
+                    Text("Settings", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                    OutlinedTextField(name, { name = it.take(48) }, Modifier.fillMaxWidth(), label = { Text("Edit name") }, singleLine = true)
+                    TextButton(onClick = { act("rename", value = name); name = "" }, enabled = name.isNotBlank()) { Text("Save name") }
+                    if (kind == "group") Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Send new messages", color = Color.White)
+                            Text(if (data.getBoolean("adminsOnly")) "Only admins" else "Everyone", color = Color(0xFFA6B5D8), fontSize = 12.sp)
                         }
+                        Switch(data.getBoolean("adminsOnly"), { act("adminsOnly", value = it.toString()) })
                     }
-                    val members = data.getJSONArray("members")
-                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
-                        items((0 until members.length()).map { members.getJSONObject(it) }) { person ->
-                            val theirs = person.getString("role")
-                            val userId = person.getString("id")
-                            Column {
-                                Text(person.getString("name") + "  • " + theirs, fontSize = 15.sp)
-                                Row {
-                                    if (role == "owner" && theirs != "owner") TextButton(onClick = { act(if (theirs == "admin") "demote" else "promote", userId) }) {
-                                        Text(if (theirs == "admin") "Remove admin" else "Make admin")
-                                    }
-                                    if (manager && theirs != "owner" && (role == "owner" || theirs != "admin")) {
-                                        TextButton(onClick = { act("remove", userId) }) { Text("Remove") }
-                                    }
-                                }
-                            }
+                    OutlinedTextField(newMember, { newMember = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Add member by username") }, singleLine = true)
+                    TextButton(onClick = { act("add", value = newMember); newMember = "" }, enabled = newMember.isNotBlank()) { Text("➕ Add member") }
+                }
+                Text("Members", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                (0 until members.length()).map { members.getJSONObject(it) }.forEach { person ->
+                    val theirs = person.getString("role")
+                    val userId = person.getString("id")
+                    Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FacePhoto(person.getString("name"), null, 42)
+                        Spacer(Modifier.width(12.dp))
+                        Text(person.getString("name"), color = Color.White, modifier = Modifier.weight(1f))
+                        if (theirs == "owner" || theirs == "admin") Text(if (theirs == "owner") "Owner" else "Admin", color = Color(0xFF2EE66B), fontSize = 12.sp)
+                    }
+                    Row {
+                        if (role == "owner" && theirs != "owner") TextButton(onClick = { act(if (theirs == "admin") "demote" else "promote", userId) }) {
+                            Text(if (theirs == "admin") "Dismiss as admin" else "Make admin")
                         }
+                        if (manager && theirs != "owner" && (role == "owner" || theirs != "admin")) TextButton(onClick = { act("remove", userId) }) { Text("Remove") }
                     }
                 }
+                if (role != "owner") TextButton(onClick = { act("leave"); onClose() }) { Text("Leave", color = Color(0xFFFF6B6B)) }
             }
-        },
-        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
-    )
+        }
+    }
 }

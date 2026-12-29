@@ -1161,8 +1161,8 @@ app.get("/api/native/calls/incoming", requireUser, async (req, res) => {
     if (call.to === String(req.user.id) && !call.answer && !call.ended) {
       let photo = "";
       try {
-        const { rows } = await pool.query("SELECT profile_photo_type, profile_photo_base64 FROM users WHERE id = $1", [call.from]);
-        if (rows[0]) photo = mediaDataUrl(rows[0].profile_photo_type, rows[0].profile_photo_base64) || "";
+        const { rows } = await pool.query("SELECT profile_photo_type, encode(profile_photo_data, 'base64') AS photo FROM users WHERE id = $1", [call.from]);
+        if (rows[0]) photo = mediaDataUrl(rows[0].profile_photo_type, rows[0].photo?.replace(/\n/g, "")) || "";
       } catch (error) {
         console.error("Caller photo unavailable:", error.message);
       }
@@ -1264,6 +1264,17 @@ app.patch("/api/native/privacy", requireUser, handled(async (req, res) => {
 
 const freshStatus = "s.created_at > NOW() - INTERVAL '24 hours' AND (s.user_id = $1 OR $1 = ANY(s.audience))";
 
+// Contacts chosen by the app, plus everyone this person has a direct chat with.
+async function statusAudience(userId, chosen) {
+  const { rows } = await pool.query(
+    `SELECT CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END AS id FROM native_inbox
+     WHERE (sender_id = $1 OR recipient_id = $1) AND conversation_id IS NULL
+     UNION
+     SELECT CASE WHEN sender_id = $1 THEN recipient_id ELSE sender_id END FROM messages
+     WHERE sender_id = $1 OR recipient_id = $1`, [userId]);
+  return [...new Set([...chosen.map(String), ...rows.map((row) => String(row.id))])];
+}
+
 app.post("/api/native/statuses", requireUser, handled(async (req, res) => {
   const text = String(req.body?.text || "").slice(0, 500);
   const photo = req.body?.photo ? String(req.body.photo) : null;
@@ -1277,7 +1288,7 @@ app.post("/api/native/statuses", requireUser, handled(async (req, res) => {
   const count = await pool.query("SELECT COUNT(*) AS n FROM native_statuses WHERE user_id = $1", [String(req.user.id)]);
   if (Number(count.rows[0].n) >= 10) return res.status(429).json({ error: "You can have 10 statuses at a time." });
   await pool.query("INSERT INTO native_statuses (id, user_id, body, photo, audience, video) VALUES ($1, $2, $3, $4, $5, $6)",
-    [randomUUID(), String(req.user.id), text, photo, audience.map(String), video]);
+    [randomUUID(), String(req.user.id), text, photo, await statusAudience(req.user.id, audience), video]);
   res.status(201).json({});
 }));
 
@@ -1343,7 +1354,7 @@ async function manageState(kind, id, userId) {
   // Channel subscribers can't list each other.
   const visible = kind === "group" || manager ? rows : [mine];
   return {
-    name: rows[0].name, adminsOnly: rows[0].admins_only, role: mine.role,
+    name: rows[0].name, adminsOnly: rows[0].admins_only, role: mine.role, count: rows.length,
     members: visible.map((row) => ({ id: row.user_id, name: row.nickname, role: row.role })),
   };
 }
@@ -1360,6 +1371,11 @@ app.all("/api/native/manage/:kind/:id", requireUser, async (req, res, next) => {
       const manager = state.role === "owner" || state.role === "admin";
       const target = state.members.find((member) => member.id === userId);
       const denied = () => res.status(403).json({ error: "You don't have permission to do that." });
+      if (action === "leave") {
+        if (state.role === "owner") return denied();
+        await pool.query(`DELETE FROM ${k.members} WHERE ${k.key} = $1 AND user_id = $2`, [id, req.user.id]);
+        return res.json(state);
+      }
       if (!manager) return denied();
       if (action === "rename") {
         const name = String(value || "").trim().slice(0, 48);
@@ -1367,6 +1383,12 @@ app.all("/api/native/manage/:kind/:id", requireUser, async (req, res, next) => {
         await pool.query(`UPDATE ${k.table} SET name = $2 WHERE id = $1`, [id, name]);
       } else if (action === "adminsOnly" && kind === "group") {
         await pool.query("UPDATE chat_groups SET admins_only = $2 WHERE id = $1", [id, value === "true"]);
+      } else if (action === "add") {
+        const found = await pool.query("SELECT id FROM users WHERE LOWER(username) = $1 AND banned = FALSE",
+          [String(value || "").replace(/^@/, "").toLowerCase()]);
+        if (!found.rows[0]) return res.status(404).json({ error: "No user with that username." });
+        await pool.query(`INSERT INTO ${k.members} (${k.key}, user_id, role) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+          [id, found.rows[0].id, k.plain]);
       } else if (action === "promote" || action === "demote") {
         if (state.role !== "owner" || !target || target.role === "owner") return denied();
         await pool.query(`UPDATE ${k.members} SET role = $3 WHERE ${k.key} = $1 AND user_id = $2`,
@@ -1817,12 +1839,10 @@ app.post("/api/groups/:groupId/join", requireUser, async (req, res, next) => {
   if (!validUserId(groupId)) return res.status(400).json({ error: "Choose a valid group." });
   try {
     const { rows } = await pool.query(
-      `INSERT INTO group_members (group_id, user_id)
-       SELECT id, $2 FROM chat_groups WHERE id = $1
-       ON CONFLICT DO NOTHING
-       RETURNING group_id`,
+      "SELECT group_id FROM group_members WHERE group_id = $1 AND user_id = $2",
       [groupId, req.user.id],
     );
+    if (!rows[0]) return res.status(403).json({ error: "Ask a group admin to add you." });
     const { rows: groups } = await pool.query(
       `SELECT g.id, g.name, g.owner_id, g.photo_type AS media_type,
               encode(g.photo_data, 'base64') AS photo_base64,
@@ -2157,8 +2177,8 @@ app.post("/api/native/support", requireUser, async (req, res, next) => {
   if (!body) return res.status(400).json({ error: "Describe the problem in 10 to 2,000 characters." });
   try {
     const recent = await pool.query(
-      "SELECT COUNT(*) AS n FROM support_reports WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 hour'", [req.user.id]);
-    if (Number(recent.rows[0].n) >= 5) return res.status(429).json({ error: "Too many reports. Try again later." });
+      "SELECT COUNT(*) AS n FROM support_reports WHERE user_id = $1 AND created_at > NOW() - INTERVAL '1 day'", [req.user.id]);
+    if (Number(recent.rows[0].n) >= 3) return res.status(429).json({ error: "Too many reports. Try again later." });
     const id = randomUUID();
     await pool.query("INSERT INTO support_reports (id, user_id, category, body) VALUES ($1, $2, $3, $4)", [id, req.user.id, category, body]);
     res.status(201).json({ id });
@@ -2202,7 +2222,12 @@ app.patch("/api/admin/support/:id", requireAdmin, async (req, res, next) => {
   }
 });
 
+const reportCounts = new Map();
 app.post("/api/reports", requireUser, async (req, res, next) => {
+  const day = `${req.user.id}:${new Date().toISOString().slice(0, 10)}`;
+  if ((reportCounts.get(day) || 0) >= 3) return res.status(429).json({ error: "You can send 3 user reports a day." });
+  if (reportCounts.size > 10000) reportCounts.clear();
+  reportCounts.set(day, (reportCounts.get(day) || 0) + 1);
   const reportedUserId = req.body?.reportedUserId;
   const body = validReport(req.body?.body);
   if (!validUserId(reportedUserId) || reportedUserId === req.user.id) {

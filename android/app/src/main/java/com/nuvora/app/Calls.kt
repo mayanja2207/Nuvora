@@ -220,6 +220,12 @@ fun CallHost(token: String) {
         tone?.play()
         onDispose { tone?.stop() }
     }
+    // The caller hears ringing until the other person answers.
+    DisposableEffect(status) {
+        val tone = if (status == "Ringing…") android.media.ToneGenerator(AudioManager.STREAM_VOICE_CALL, 80) else null
+        tone?.startTone(android.media.ToneGenerator.TONE_SUP_RINGTONE)
+        onDispose { tone?.stopTone(); tone?.release() }
+    }
     // Stop ringing if the caller gives up.
     LaunchedEffect(current.id, answered) {
         if (current.incoming && !answered) while (true) {

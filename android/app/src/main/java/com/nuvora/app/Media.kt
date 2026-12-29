@@ -140,6 +140,7 @@ fun MediaPreview(token: String, info: JSONObject, video: Boolean) {
                     modifier = Modifier.fillMaxWidth(),
                     factory = { viewContext ->
                         VideoView(viewContext).apply {
+                            setZOrderOnTop(true)
                             setMediaController(MediaController(viewContext).also { it.setAnchorView(this) })
                             setVideoPath(cached.absolutePath)
                             setOnPreparedListener { start() }
