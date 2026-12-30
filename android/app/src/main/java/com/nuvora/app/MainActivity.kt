@@ -2281,6 +2281,21 @@ private fun GroupConversationScreen(
     val channel = state.activeChannel
     val canSend = recipients.isNotEmpty() && recipients.all { it.verified && it.publicKey != null } &&
         (channel == null || channel.role == "owner" || channel.role == "admin")
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val spaceKind = if (state.activeChannel != null) "channel" else "group"
+    val spaceId = state.activeChannel?.id ?: state.activeGroup?.id.orEmpty()
+    val meta = remember(spaceId) { GroupMeta() }
+    androidx.compose.runtime.LaunchedEffect(spaceId, managing) {
+        while (spaceId.isNotEmpty()) {
+            meta.load(state.session?.token.orEmpty(), spaceKind, spaceId)
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    fun pin(messageId: String) {
+        val body = org.json.JSONObject().put("action", "pin").put("value", messageId)
+        scope.launch { meta.load(state.session?.token.orEmpty(), spaceKind, spaceId, body) }
+    }
     selected?.let { message ->
         AlertDialog(
             onDismissRequest = { selected = null },
@@ -2304,21 +2319,6 @@ private fun GroupConversationScreen(
         if (state.activeChannel != null) "channel" else "group",
         state.activeChannel?.id ?: state.activeGroup?.id.orEmpty(),
     ) { managing = false }
-    val context = LocalContext.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val spaceKind = if (state.activeChannel != null) "channel" else "group"
-    val spaceId = state.activeChannel?.id ?: state.activeGroup?.id.orEmpty()
-    val meta = remember(spaceId) { GroupMeta() }
-    androidx.compose.runtime.LaunchedEffect(spaceId, managing) {
-        while (spaceId.isNotEmpty()) {
-            meta.load(state.session?.token.orEmpty(), spaceKind, spaceId)
-            kotlinx.coroutines.delay(30_000)
-        }
-    }
-    fun pin(messageId: String) {
-        val body = org.json.JSONObject().put("action", "pin").put("value", messageId)
-        scope.launch { meta.load(state.session?.token.orEmpty(), spaceKind, spaceId, body) }
-    }
     PageBackground {
         Column(
             Modifier.fillMaxSize()
