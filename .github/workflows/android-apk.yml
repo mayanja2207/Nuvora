@@ -149,3 +149,7 @@ jobs:
               --title "NUVORA for Android" \
               --notes "Download nuvora.apk to install or update NUVORA on Android."
           fi
+          # Only a permanently signed build may force people to update.
+          if [[ -n "${ANDROID_KEYSTORE_PATH:-}" ]]; then
+            gh release edit android-latest --repo "$GITHUB_REPOSITORY" --notes "Install or update NUVORA. build:$GITHUB_RUN_NUMBER"
+          fi

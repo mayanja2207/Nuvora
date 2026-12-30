@@ -559,7 +559,7 @@ spacesButton.addEventListener("click", showSpaces);
   async function loadThreads() {
     try {
       const list = await adminApi("/api/admin/assistant");
-      threads.replaceChildren(...list.map((t) => button(`@${t.username}${t.unread ? ` (${t.unread} new)` : ""}`, () => showThread(t.id, t.username))));
+      threads.replaceChildren(...list.map((t) => button(`${["grand", "sponsor"].includes(t.tier) ? "⭐ " : ""}@${t.username}${t.unread ? ` (${t.unread} new)` : ""}`, () => showThread(t.id, t.username))));
       if (!list.length) threads.textContent = "No replies from users yet.";
     } catch (problem) { report(threads, problem); }
   }

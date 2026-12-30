@@ -84,6 +84,35 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
                     OutlinedTextField(newMember, { newMember = it.trim() }, Modifier.fillMaxWidth(), label = { Text("Add member by username") }, singleLine = true)
                     TextButton(onClick = { act("add", value = newMember); newMember = "" }, enabled = newMember.isNotBlank()) { Text("➕ Add member") }
                 }
+                if (manager && kind == "group") {
+                    val context = androidx.compose.ui.platform.LocalContext.current
+                    Text("Invite link", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                    val code = data.optString("invite")
+                    if (code.isNotEmpty()) {
+                        val link = BuildConfig.API_BASE_URL + "join/" + code
+                        Text(link, color = Color.White, fontSize = 12.sp)
+                        Row {
+                            TextButton(onClick = {
+                                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                                    .putExtra(android.content.Intent.EXTRA_TEXT, "Join my NUVORA group: $link")
+                                context.startActivity(android.content.Intent.createChooser(send, "Share invite"))
+                            }) { Text("Share") }
+                            TextButton(onClick = { act("revoke") }) { Text("Turn off link") }
+                        }
+                    } else TextButton(onClick = { act("invite") }) { Text("Create invite link") }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Approve who joins by link", color = Color.White, modifier = Modifier.weight(1f))
+                        Switch(data.optBoolean("approval"), { act("approval", value = it.toString()) })
+                    }
+                    val waiting = data.optJSONArray("requests")
+                    (0 until (waiting?.length() ?: 0)).map { waiting!!.getJSONObject(it) }.forEach { person ->
+                        Text(person.getString("name") + " wants to join", color = Color.White)
+                        Row {
+                            TextButton(onClick = { act("approveJoin", person.getString("id")) }) { Text("Approve") }
+                            TextButton(onClick = { act("rejectJoin", person.getString("id")) }) { Text("Reject") }
+                        }
+                    }
+                }
                 Text("Members", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
                 (0 until members.length()).map { members.getJSONObject(it) }.forEach { person ->
                     val theirs = person.getString("role")
@@ -91,7 +120,10 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
                     Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         FacePhoto(person.getString("name"), null, 42)
                         Spacer(Modifier.width(12.dp))
-                        Text(person.getString("name"), color = Color.White, modifier = Modifier.weight(1f))
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            Text(person.getString("name"), color = Color.White)
+                            TierBadge(userId)
+                        }
                         if (theirs == "owner" || theirs == "admin") Text(if (theirs == "owner") "Owner" else "Admin", color = Color(0xFF2EE66B), fontSize = 12.sp)
                     }
                     Row {

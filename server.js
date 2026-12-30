@@ -81,6 +81,16 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: "16mb" }));
 app.use("/api", appOnlyApiMiddleware);
+// Where an invite link lands in a browser.
+app.get("/join/:code", (req, res) => {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(req.params.code)) return res.status(404).send("Invalid invite link.");
+  res.send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join a NUVORA group</title><link rel="stylesheet" href="/home.css"></head><body><main><header>
+<img src="/hero.jpg" alt="NUVORA" width="320"><h1>You're invited to a NUVORA group</h1>
+<p><a class="download" href="nuvora://join/${req.params.code}">Open in NUVORA</a></p>
+<p>No app yet? <a href="https://github.com/mayanja2207/Nuvora/releases/download/android-latest/nuvora.apk">Download it</a>, sign up, then open this link again.</p>
+</header></main></body></html>`);
+});
 // After a message or call is accepted, wake the recipients' phones.
 app.use("/api/native", (req, res, next) => {
   if (req.method === "POST") {
@@ -1459,8 +1469,9 @@ const manageKinds = {
 async function manageState(kind, id, userId) {
   const k = manageKinds[kind];
   const adminsOnly = kind === "group" ? "t.admins_only" : "FALSE";
+  const extra = kind === "group" ? "t.invite_code, t.invite_approval, t.pinned_id" : "NULL AS invite_code, FALSE AS invite_approval, t.pinned_id";
   const { rows } = await pool.query(
-    `SELECT t.name, ${adminsOnly} AS admins_only, u.id AS user_id, u.nickname,
+    `SELECT t.name, ${adminsOnly} AS admins_only, ${extra}, u.id AS user_id, u.nickname,
             CASE WHEN t.owner_id = u.id THEN 'owner' ELSE m.role END AS role
      FROM ${k.table} t JOIN ${k.members} m ON m.${k.key} = t.id JOIN users u ON u.id = m.user_id
      WHERE t.id = $1 ORDER BY u.nickname LIMIT 500`, [id]);
@@ -1469,7 +1480,13 @@ async function manageState(kind, id, userId) {
   const manager = mine.role === "owner" || mine.role === "admin";
   // Channel subscribers can't list each other.
   const visible = kind === "group" || manager ? rows : [mine];
+  let requests = [];
+  if (manager && kind === "group") {
+    requests = (await pool.query(
+      "SELECT u.id, u.nickname AS name FROM group_join_requests r JOIN users u ON u.id = r.user_id WHERE r.group_id = $1 LIMIT 100", [id])).rows;
+  }
   return {
+    pinned: rows[0].pinned_id || "", invite: manager ? rows[0].invite_code || "" : "", approval: rows[0].invite_approval, requests,
     name: rows[0].name, adminsOnly: rows[0].admins_only, role: mine.role, count: rows.length,
     members: visible.map((row) => ({ id: row.user_id, name: row.nickname, role: row.role })),
   };
@@ -1499,6 +1516,19 @@ app.all("/api/native/manage/:kind/:id", requireUser, async (req, res, next) => {
         await pool.query(`UPDATE ${k.table} SET name = $2 WHERE id = $1`, [id, name]);
       } else if (action === "adminsOnly" && kind === "group") {
         await pool.query("UPDATE chat_groups SET admins_only = $2 WHERE id = $1", [id, value === "true"]);
+      } else if (action === "pin") {
+        const pinned = /^[0-9a-fA-F-]{0,40}$/.test(String(value || "")) ? String(value || "") : "";
+        await pool.query(`UPDATE ${k.table} SET pinned_id = $2 WHERE id = $1`, [id, pinned || null]);
+      } else if (kind === "group" && (action === "invite" || action === "revoke")) {
+        await pool.query("UPDATE chat_groups SET invite_code = $2 WHERE id = $1",
+          [id, action === "invite" ? randomBytes(16).toString("base64url") : null]);
+      } else if (kind === "group" && action === "approval") {
+        await pool.query("UPDATE chat_groups SET invite_approval = $2 WHERE id = $1", [id, value === "true"]);
+      } else if (kind === "group" && (action === "approveJoin" || action === "rejectJoin") && validUserId(userId)) {
+        const asked = await pool.query("DELETE FROM group_join_requests WHERE group_id = $1 AND user_id = $2 RETURNING user_id", [id, userId]);
+        if (action === "approveJoin" && asked.rows[0]) {
+          await pool.query("INSERT INTO group_members (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING", [id, userId]);
+        }
       } else if (action === "add") {
         const found = await pool.query("SELECT id FROM users WHERE LOWER(username) = $1 AND banned = FALSE",
           [String(value || "").replace(/^@/, "").toLowerCase()]);
@@ -1691,10 +1721,49 @@ app.post("/api/native/rooms/:groupId/:action", requireUser, async (req, res, nex
 
 // Paid plans. Payments are confirmed by hand, then recorded here by the owner.
 const tiers = ["free", "elite", "grand", "sponsor"];
-const expirePlans = () => pool.query(
-  "UPDATE users SET tier = 'free', premium = FALSE, tier_until = NULL WHERE tier_until < NOW()",
-).catch((error) => console.error("Plan expiry failed:", error.message));
+async function expirePlans() {
+  try {
+    await pool.query("UPDATE users SET tier = 'free', premium = FALSE, tier_until = NULL WHERE tier_until < NOW()");
+    // A badge used as a profile photo is taken back once the plan is gone or changed; the old photo returns.
+    await pool.query(
+      `UPDATE users SET profile_photo_type = previous_photo_type, profile_photo_data = previous_photo_data,
+         badge_tier = NULL, badge_photo_hash = NULL, previous_photo_type = NULL, previous_photo_data = NULL
+       WHERE badge_tier IS NOT NULL AND badge_tier <> tier AND md5(profile_photo_data) = badge_photo_hash`);
+  } catch (error) {
+    console.error("Plan expiry failed:", error.message);
+  }
+}
 setInterval(expirePlans, 3600000).unref();
+
+// The only source of badges: people whose paid plan is active right now.
+app.get("/api/native/badges", requireUser, async (_req, res, next) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT id, tier FROM users WHERE tier <> 'free' AND (tier_until IS NULL OR tier_until > NOW()) LIMIT 5000");
+    res.json(Object.fromEntries(rows.map((row) => [row.id, row.tier])));
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/badge-photo", requireUser, async (req, res, next) => {
+  try {
+    await expirePlans();
+    const { rows } = await pool.query("SELECT tier FROM users WHERE id = $1", [req.user.id]);
+    const tier = rows[0]?.tier;
+    if (!["elite", "grand", "sponsor"].includes(tier)) return res.status(403).json({ error: "This picture is for paid members." });
+    const picture = await readFile(path.join(__dirname, "server/badges", `${tier}.png`));
+    await pool.query(
+      `UPDATE users SET
+         previous_photo_type = CASE WHEN badge_tier IS NULL THEN profile_photo_type ELSE previous_photo_type END,
+         previous_photo_data = CASE WHEN badge_tier IS NULL THEN profile_photo_data ELSE previous_photo_data END,
+         profile_photo_type = 'image/png', profile_photo_data = $2::bytea, badge_tier = $3, badge_photo_hash = md5($2::bytea)
+       WHERE id = $1`, [req.user.id, picture, tier]);
+    res.json({});
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/native/plan/:userId", requireUser, async (req, res, next) => {
   if (!validUserId(req.params.userId)) return res.status(400).json({ error: "Invalid user." });
@@ -1809,11 +1878,11 @@ app.patch("/api/admin/plan-requests/:id", requireAdmin, handle(async (req, res) 
 
 app.get("/api/admin/assistant", requireAdmin, handle(async (_req, res) => {
   const { rows } = await pool.query(
-    `SELECT u.id, u.username, MAX(m.created_at) AS at,
+    `SELECT u.id, u.username, u.tier, MAX(m.created_at) AS at,
             COUNT(*) FILTER (WHERE NOT m.from_admin AND m.read_at IS NULL)::int AS unread
      FROM assistant_messages m JOIN users u ON u.id = m.user_id
      GROUP BY u.id HAVING BOOL_OR(NOT m.from_admin)
-     ORDER BY unread DESC, at DESC LIMIT 200`);
+     ORDER BY (u.tier IN ('grand', 'sponsor')) DESC, unread DESC, at DESC LIMIT 200`);
   res.json(rows);
 }));
 
@@ -1846,6 +1915,59 @@ app.post("/api/admin/broadcast", requireAdmin, handle(async (req, res) => {
   }
   res.status(201).json({ sent: ids.length });
 }));
+
+let latest = { build: 0, checked: 0 };
+app.get("/api/native/version", async (_req, res) => {
+  if (Date.now() - latest.checked > 600000) {
+    latest.checked = Date.now();
+    try {
+      const response = await fetch("https://api.github.com/repos/mayanja2207/Nuvora/releases/tags/android-latest",
+        { headers: { Accept: "application/vnd.github+json", "User-Agent": "nuvora-server" }, signal: AbortSignal.timeout(5000) });
+      if (response.ok) latest.build = Number((await response.json()).body?.match(/build:(\d+)/)?.[1] || 0);
+    } catch (error) {
+      console.error("Version check failed:", error.message);
+    }
+  }
+  // FORCE_UPDATE=off in the server settings stops blocking older apps.
+  res.json({
+    build: process.env.FORCE_UPDATE === "off" ? 0 : latest.build,
+    url: "https://github.com/mayanja2207/Nuvora/releases/download/android-latest/nuvora.apk",
+  });
+});
+
+async function inviteGroup(code) {
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(code)) return null;
+  const { rows } = await pool.query(
+    `SELECT g.id, g.name, g.invite_approval, g.suspended,
+            (SELECT COUNT(*)::int FROM group_members m WHERE m.group_id = g.id) AS members
+     FROM chat_groups g WHERE g.invite_code = $1`, [code]);
+  return rows[0] && !rows[0].suspended ? rows[0] : null;
+}
+
+app.get("/api/native/invite/:code", requireUser, async (req, res, next) => {
+  try {
+    const group = await inviteGroup(req.params.code);
+    if (!group) return res.status(404).json({ error: "This invite link is no longer active." });
+    res.json({ name: group.name, members: group.members, approval: group.invite_approval });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/invite/:code", requireUser, async (req, res, next) => {
+  try {
+    const group = await inviteGroup(req.params.code);
+    if (!group) return res.status(404).json({ error: "This invite link is no longer active." });
+    const member = await pool.query("SELECT 1 FROM group_members WHERE group_id = $1 AND user_id = $2", [group.id, req.user.id]);
+    if (member.rows[0]) return res.json({ joined: true });
+    if (group.members >= 256) return res.status(409).json({ error: "This group is full." });
+    const table = group.invite_approval ? "group_join_requests" : "group_members";
+    await pool.query(`INSERT INTO ${table} (group_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [group.id, req.user.id]);
+    res.json({ joined: !group.invite_approval });
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {

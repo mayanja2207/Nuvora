@@ -24,7 +24,9 @@ fun LinkedText(text: String, color: Color, fontSize: TextUnit, lineHeight: TextU
             linkPattern.findAll(text).forEach { match ->
                 val shown = match.value.trimEnd('.', ',', ')', '!', '?', ';', ':')
                 val url = if (shown.startsWith("www.", ignoreCase = true)) "https://$shown" else shown
-                addLink(LinkAnnotation.Url(url, style), match.range.first, match.range.first + shown.length)
+                val end = match.range.first + shown.length
+                if (url.contains("/join/")) addLink(LinkAnnotation.Clickable("join", style) { JoinLink.from(url) }, match.range.first, end)
+                else addLink(LinkAnnotation.Url(url, style), match.range.first, end)
             }
         }
     }

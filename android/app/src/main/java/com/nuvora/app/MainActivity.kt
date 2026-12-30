@@ -209,6 +209,11 @@ class MainActivity : ComponentActivity() {
         AccountViewModel.Factory(applicationContext)
     }
 
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        intent.data?.let { JoinLink.from(it.toString()) }
+    }
+
     override fun onStart() {
         super.onStart()
         Notify.foreground = true
@@ -226,6 +231,7 @@ class MainActivity : ComponentActivity() {
         window.navigationBarColor = android.graphics.Color.rgb(8, 13, 35)
         Prefs.load(applicationContext)
         if (android.os.Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 7)
+        intent?.data?.let { JoinLink.from(it.toString()) }
         setContent {
             MaterialTheme(
                 colorScheme = androidx.compose.material3.darkColorScheme(
@@ -971,7 +977,9 @@ private fun NuvoraApp(viewModel: AccountViewModel) {
     val state by viewModel.state.collectAsState()
     val nav = rememberNavController()
     val context = LocalContext.current
-    state.session?.let { CallHost(it.token); PushRegistration(it.token) }
+    UpdateGate()
+    state.session?.let { JoinDialog(it.token, viewModel::refresh) }
+    state.session?.let { CallHost(it.token); PushRegistration(it.token); BadgeSync(it.token) }
     Prefs.hidePresence = !state.privacyVisible
     Privacy.ownPhoto = state.profile?.photoUrl
     val contactsPermission = rememberLauncherForActivityResult(
@@ -1504,7 +1512,10 @@ private fun HomeHub(
                 )
             }
             if (chatArea) TopTabs(tab) { tab = it }
-            if (tab == "Chats") AssistantRow(state.session?.token.orEmpty())
+            if (tab == "Chats") {
+                DataBudgetWarning()
+                AssistantRow(state.session?.token.orEmpty())
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (tab) {
                     "Chats" -> if (query.isNotBlank()) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -1619,7 +1630,10 @@ private fun ChatRow(chat: Conversation, preview: String?, unread: Int, onClick: 
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text((if (chat.id in Prefs.pinned) "📌 " else "") + chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f))
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    Text((if (chat.id in Prefs.pinned) "📌 " else "") + chat.nickname, color = IceWhite, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, modifier = Modifier.weight(1f, fill = false))
+                    TierBadge(chat.id)
+                }
                 Text(chatTime(chat.lastMessageAt), color = if (unread > 0) Cyan else SecondaryText, fontSize = 12.sp, fontWeight = if (unread > 0) FontWeight.Bold else FontWeight.Normal)
             }
             Spacer(Modifier.height(4.dp))
@@ -2137,7 +2151,7 @@ private fun ConversationScreen(
                 Column(Modifier.weight(1f)) {
                     Text(contact?.nickname ?: "Conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     PresenceLabel(contact?.online, contact?.lastSeenAt)
-                    TierBadge(state.session?.token.orEmpty(), contact?.id.orEmpty())
+                    TierBadge(contact?.id.orEmpty(), 30)
                 }
                 HeaderIcon(R.drawable.ic_nav_calls, "Voice call") { contact?.let { CallRequest.video = false; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
                 HeaderIcon(R.drawable.ic_video, "Video call") { contact?.let { CallRequest.video = true; CallRequest.photo = it.photoUrl; CallRequest.target = it.id to it.nickname } }
@@ -2260,6 +2274,7 @@ private fun GroupConversationScreen(
     var editing by remember { mutableStateOf<String?>(null) }
     var selected by remember { mutableStateOf<LocalMessage?>(null) }
     var managing by remember { mutableStateOf(false) }
+    var headerMenu by remember { mutableStateOf(false) }
     var calling by remember { mutableStateOf(false) }
     val currentUserId = state.session?.id
     val recipients = state.groupParticipants.filterNot { it.id == currentUserId }
@@ -2273,6 +2288,7 @@ private fun GroupConversationScreen(
             text = {
                 Column {
                     TextButton(onClick = { replyTo = fileLabel(message.text).substringAfterLast("\n").take(60); selected = null }) { Text("Reply") }
+                    if (meta.manager) TextButton(onClick = { pin(message.id); selected = null }) { Text("Pin message") }
                     if (message.outgoing) {
                         TextButton(onClick = { editing = message.id; text = message.text.removeSuffix("  (edited)"); selected = null }) { Text("Edit") }
                         TextButton(onClick = { onSend("nvdel:${message.id}"); selected = null }) { Text("Delete for everyone") }
@@ -2288,6 +2304,21 @@ private fun GroupConversationScreen(
         if (state.activeChannel != null) "channel" else "group",
         state.activeChannel?.id ?: state.activeGroup?.id.orEmpty(),
     ) { managing = false }
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val spaceKind = if (state.activeChannel != null) "channel" else "group"
+    val spaceId = state.activeChannel?.id ?: state.activeGroup?.id.orEmpty()
+    val meta = remember(spaceId) { GroupMeta() }
+    androidx.compose.runtime.LaunchedEffect(spaceId, managing) {
+        while (spaceId.isNotEmpty()) {
+            meta.load(state.session?.token.orEmpty(), spaceKind, spaceId)
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
+    fun pin(messageId: String) {
+        val body = org.json.JSONObject().put("action", "pin").put("value", messageId)
+        scope.launch { meta.load(state.session?.token.orEmpty(), spaceKind, spaceId, body) }
+    }
     PageBackground {
         Column(
             Modifier.fillMaxSize()
@@ -2299,9 +2330,9 @@ private fun GroupConversationScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onBack) { Text("‹", color = IceWhite, fontSize = 26.sp) }
-                PhotoAvatar(state.activeGroup?.name ?: "Group", state.activeGroup?.photoUrl, 40.dp)
+                Box(Modifier.clickable { managing = true }) { PhotoAvatar(state.activeGroup?.name ?: "Group", state.activeGroup?.photoUrl, 40.dp) }
                 Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).clickable { managing = true }) {
                     Text(state.activeGroup?.name ?: "Group conversation", color = IceWhite, fontWeight = FontWeight.SemiBold)
                     Text(
                         if (channel == null) {
@@ -2313,9 +2344,28 @@ private fun GroupConversationScreen(
                         fontSize = 11.sp,
                     )
                 }
+                if (state.activeChannel == null && state.activeGroup != null) HeaderIcon(R.drawable.ic_nav_calls, "Group call") {
+                    calling = true
+                    onSend("📞 I started a group voice call. Tap the call icon to join.")
+                }
+                Box {
+                    TextButton(onClick = { headerMenu = true }) { Text("⚙", color = IceWhite, fontSize = 22.sp) }
+                    androidx.compose.material3.DropdownMenu(expanded = headerMenu, onDismissRequest = { headerMenu = false }) {
+                        listOf<Pair<String, () -> Unit>>(
+                            "Info and members" to { managing = true },
+                            (if (ChatTools.muted(context, spaceId)) "Unmute" else "Mute notifications") to { ChatTools.toggleMute(context, spaceId) },
+                            "Change wallpaper" to { Prefs.nextWallpaper(context) },
+                        ).forEach { (label, action) ->
+                            androidx.compose.material3.DropdownMenuItem(text = { Text(label) }, onClick = { headerMenu = false; action() })
+                        }
+                    }
+                }
             }
-            if (state.activeChannel == null && state.activeGroup != null) TextButton(onClick = { calling = true; onSend("📞 I started a group voice call. Tap Group call to join.") }, modifier = Modifier.fillMaxWidth()) { Text("📞 Group call (up to 4)", color = Color(0xFF2EE66B)) }
-            TextButton(onClick = { managing = true }, modifier = Modifier.fillMaxWidth()) { Text("ⓘ Info, members and settings", color = ElectricBlue) }
+            val pinnedText = state.messages.find { it.id == meta.pinned }?.let { fileLabel(it.text) }
+            if (pinnedText != null) Row(Modifier.fillMaxWidth().background(Color(0xFF17204F)).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("📌 " + pinnedText, color = IceWhite, maxLines = 2, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                if (meta.manager) Text("✕", color = SecondaryText, modifier = Modifier.clickable { pin("") }.padding(8.dp))
+            }
             HorizontalDivider(color = Color(0xFF1D2A4E))
 
             if (state.messages.isEmpty()) {
@@ -2551,7 +2601,10 @@ private fun SettingsPage(
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.background(NeonBrush, CircleShape).padding(3.dp)) { PhotoAvatar(state.profile?.nickname ?: "?", state.profile?.photoUrl, 96.dp) }
             Spacer(Modifier.height(8.dp))
-            Text(state.profile?.nickname ?: "", color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(state.profile?.nickname ?: "", color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                TierBadge(state.session?.id.orEmpty(), 30)
+            }
             Text(listOfNotNull(state.profile?.phoneNumber, state.profile?.username?.let { "@$it" }).joinToString(" • "), color = SecondaryText, fontSize = 13.sp)
         }
         Spacer(Modifier.height(14.dp))
@@ -2582,6 +2635,8 @@ private fun SettingsPage(
                 Switch(checked = enter, onCheckedChange = { enter = it; ChatTools.setEnterSends(settingsContext, it) })
             }
         }
+        Spacer(Modifier.height(12.dp))
+        GlassCard { DataBudgetSettings() }
         Spacer(Modifier.height(12.dp))
         GlassCard { Prefs.WallpaperPicker() }
         Spacer(Modifier.height(12.dp))

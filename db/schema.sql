@@ -307,3 +307,19 @@ CREATE TABLE IF NOT EXISTS plan_requests (
   status VARCHAR(10) NOT NULL DEFAULT 'pending',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_tier VARCHAR(10);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS badge_photo_hash VARCHAR(32);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS previous_photo_type TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS previous_photo_data BYTEA;
+
+ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS invite_code VARCHAR(64);
+ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS invite_approval BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE chat_groups ADD COLUMN IF NOT EXISTS pinned_id VARCHAR(40);
+ALTER TABLE channels ADD COLUMN IF NOT EXISTS pinned_id VARCHAR(40);
+CREATE UNIQUE INDEX IF NOT EXISTS chat_groups_invite_idx ON chat_groups (invite_code);
+CREATE TABLE IF NOT EXISTS group_join_requests (
+  group_id UUID NOT NULL REFERENCES chat_groups(id) ON DELETE CASCADE,
+  user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  PRIMARY KEY (group_id, user_id)
+);

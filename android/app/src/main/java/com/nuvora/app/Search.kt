@@ -63,7 +63,10 @@ fun PeopleResults(token: String, query: String, onOpen: (String, String) -> Unit
         people.take(5).forEach { person ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(person.id, person.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column {
-                    Text(person.name, color = Color(0xFFEAF0FF), fontSize = 16.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(person.name, color = Color(0xFFEAF0FF), fontSize = 16.sp)
+                        TierBadge(person.id)
+                    }
                     Text("@${person.username}", color = Color(0xFF2F9BFF), fontSize = 13.sp)
                 }
             }
