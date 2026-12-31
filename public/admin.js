@@ -37,6 +37,8 @@ async function loadUsers() {
   try {
     const users = await adminApi("/api/admin/users");
     document.querySelector("#admin-user-count").textContent = users.length;
+    document.querySelector("#stat-users").textContent = users.length.toLocaleString();
+    document.querySelector("#stat-online").textContent = users.filter((user) => user.online).length.toLocaleString();
     for (const user of users) {
       const row = document.createElement("article");
       row.className = "admin-user";
@@ -144,6 +146,8 @@ async function loadReports() {
   try {
     const reports = await adminApi("/api/admin/reports");
     document.querySelector("#admin-report-count").textContent = reports.length;
+    document.querySelector("#stat-reports").textContent =
+      reports.filter((report) => !["closed", "resolved"].includes(String(report.status).toLowerCase())).length.toLocaleString();
     for (const report of reports) {
       const item = document.createElement("article");
       item.className = "admin-report";
@@ -194,8 +198,9 @@ async function loadResetRequests() {
   container.replaceChildren();
   try {
     const requests = await adminApi("/api/admin/password-reset-requests");
-    document.querySelector("#reset-request-count").textContent =
-      requests.filter((request) => request.status === "pending").length;
+    const pendingCount = requests.filter((request) => request.status === "pending").length;
+    document.querySelector("#reset-request-count").textContent = pendingCount;
+    document.querySelector("#stat-recovery").textContent = pendingCount.toLocaleString();
     for (const request of requests) {
       const card = document.createElement("article");
       card.className = "admin-report";
@@ -621,3 +626,23 @@ spacesButton.addEventListener("click", showSpaces);
   const [first, firstParts] = sections[0];
   open(first, firstParts, undefined, nav.firstChild);
 })();
+
+const dateLabel = document.querySelector("#admin-current-date");
+if (dateLabel) dateLabel.textContent = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+}).format(new Date());
+
+document.querySelector("#admin-quick-grid")?.addEventListener("click", (event) => {
+  const tile = event.target.closest("[data-admin-page]");
+  if (!tile) return;
+  const target = tile.dataset.adminPage;
+  const navButton = [...document.querySelectorAll(".admin-tabs button")]
+    .find((button) => button.textContent === target);
+  navButton?.click();
+  document.querySelector(".admin-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
+});
+
+document.querySelector("#admin-menu-toggle")?.addEventListener("click", () => {
+  document.querySelector(".admin-tabs")?.scrollIntoView({ behavior: "smooth", block: "center" });
+});

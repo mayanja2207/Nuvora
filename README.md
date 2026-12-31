@@ -58,3 +58,10 @@ For a signed release build, configure GitHub repository Actions secrets `ANDROID
 - The Android app polls the REST API and retries background synchronization when network access returns.
 - Password recovery requests are reviewed at the admin dashboard; four-digit recovery codes are single-use and expire after 24 hours. Admins can see pending, active, used, and expired requests.
 - The API is internet-accessible and does not cryptographically attest that a request came from the official Android app; the website is the only part restricted to the app-only experience.
+
+
+## V38 admin control-room refresh
+
+The `/adminxtream` dashboard now has a responsive NUVORA-branded control-room layout, live counts derived from existing administrator API responses, quick links to the existing management workspaces, and updated dark purple/gold styling. The existing login/session flow and administrator API routes are retained. Management workspaces include upgrade requests, assistant, announcements, people, user reports, problem reports, password recovery, plans, groups and channels, system health, and audit log.
+
+The visual refresh does not add new server capabilities or fabricate analytics. A page can only perform actions already supported by the current backend API. The dashboard does not expose native end-to-end encrypted Android message contents. Keep all existing Render environment variables and secrets unchanged when deploying this update.
