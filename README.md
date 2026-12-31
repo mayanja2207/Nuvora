@@ -1,6 +1,6 @@
 # NUVORA
 
-This project was imported from [Xtream-hash/NUVORA](https://github.com/Xtream-hash/NUVORA). This repository is a standalone copy; changes to the upstream repository are not synced automatically.
+ This repository is a standalone copy; changes to the upstream repository are not synced automatically.
 
 NUVORA is an Android-only messaging app backed by a Render-hosted API. The website does not offer user registration or messaging; `/adminxtream` is the only interactive web dashboard. Existing user accounts, messages, and database records are preserved.
 
