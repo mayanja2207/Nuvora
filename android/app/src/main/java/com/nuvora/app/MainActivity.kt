@@ -1632,7 +1632,7 @@ private fun ChatRow(chat: Conversation, preview: String?, unread: Int, onClick: 
         confirmButton = { TextButton(onClick = { options = false }) { Text("Close") } },
     )
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onClick, onLongClick = { options = true }).padding(horizontal = 12.dp, vertical = 9.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 3.dp).background(Color(0xCC10163A), RoundedCornerShape(18.dp)).combinedClickable(onClick = onClick, onLongClick = { options = true }).padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PhotoAvatar(chat.nickname, chat.photoUrl, 58.dp)
@@ -2657,6 +2657,8 @@ private fun SettingsPage(
                 Switch(checked = enter, onCheckedChange = { enter = it; ChatTools.setEnterSends(settingsContext, it) })
             }
         }
+        Spacer(Modifier.height(12.dp))
+        GlassCard { AccountSecurity(state.session?.token.orEmpty(), onLogout) }
         Spacer(Modifier.height(12.dp))
         GlassCard { DataBudgetSettings() }
         Spacer(Modifier.height(12.dp))

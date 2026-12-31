@@ -1981,6 +1981,72 @@ app.post("/api/native/invite/:code", requireUser, async (req, res, next) => {
   }
 });
 
+app.post("/api/native/account/password", requireUser, async (req, res, next) => {
+  if (!allowAttempt(passwordAttempts, req.user.id, 5, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: "Too many attempts. Try again in 15 minutes." });
+  }
+  const password = validPassword(req.body?.password);
+  if (!password) return res.status(400).json({ error: "New password: at least 6 characters, including a symbol." });
+  try {
+    const { rows } = await pool.query("SELECT password_hash FROM users WHERE id = $1", [req.user.id]);
+    if (!await verifyPassword(String(req.body?.current || "").slice(0, 128), rows[0]?.password_hash)) {
+      return res.status(400).json({ error: "Current password is wrong." });
+    }
+    await pool.query("UPDATE users SET password_hash = $2 WHERE id = $1", [req.user.id, await hashPassword(password)]);
+    res.json({});
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post("/api/native/account/delete", requireUser, async (req, res, next) => {
+  if (!allowAttempt(passwordAttempts, req.user.id, 5, 15 * 60 * 1000)) {
+    return res.status(429).json({ error: "Too many attempts. Try again in 15 minutes." });
+  }
+  let client;
+  try {
+    client = await pool.connect();
+    const { rows } = await client.query("SELECT password_hash FROM users WHERE id = $1", [req.user.id]);
+    if (!await verifyPassword(String(req.body?.password || "").slice(0, 128), rows[0]?.password_hash)) {
+      return res.status(400).json({ error: "Password is wrong." });
+    }
+    const id = req.user.id;
+    await client.query("BEGIN");
+    // Hand owned groups and channels to another member, preferring an admin.
+    for (const [table, members, key] of [["chat_groups", "group_members", "group_id"], ["channels", "channel_subscriptions", "channel_id"]]) {
+      await client.query(
+        `UPDATE ${table} t SET owner_id = (SELECT m.user_id FROM ${members} m WHERE m.${key} = t.id AND m.user_id <> $1
+           ORDER BY (m.role = 'admin') DESC LIMIT 1)
+         WHERE t.owner_id = $1 AND EXISTS (SELECT 1 FROM ${members} m WHERE m.${key} = t.id AND m.user_id <> $1)`, [id]);
+      await client.query(`DELETE FROM ${members} WHERE user_id = $1`, [id]);
+    }
+    for (const statement of [
+      "DELETE FROM messages WHERE sender_id = $1 OR recipient_id = $1",
+      "DELETE FROM native_inbox WHERE sender_id = $1 OR recipient_id = $1",
+      "DELETE FROM assistant_messages WHERE user_id = $1",
+      "DELETE FROM push_tokens WHERE user_id = $1",
+      "DELETE FROM community_members WHERE user_id = $1",
+      "DELETE FROM native_blocks WHERE blocker_id = $1 OR blocked_id = $1",
+    ]) await client.query(statement, [id]);
+    await client.query("DELETE FROM native_statuses WHERE user_id = $1", [String(id)]);
+    await client.query("DELETE FROM native_files WHERE owner_id = $1", [String(id)]);
+    // The row stays, emptied, so other people's history still points somewhere.
+    await client.query(
+      `UPDATE users SET nickname = 'Deleted account', username = 'deleted_' || LEFT(REPLACE(id::text, '-', ''), 20),
+         phone_number = NULL, email_address = NULL, password_hash = NULL, token_hash = $2, native_public_key = NULL,
+         profile_photo_type = NULL, profile_photo_data = NULL, previous_photo_type = NULL, previous_photo_data = NULL,
+         badge_tier = NULL, tier = 'free', premium = FALSE, tier_until = NULL, banned = TRUE
+       WHERE id = $1`, [id, randomBytes(32).toString("hex")]);
+    await client.query("COMMIT");
+    res.json({});
+  } catch (error) {
+    await client?.query("ROLLBACK").catch(() => {});
+    next(error);
+  } finally {
+    client?.release();
+  }
+});
+
 app.get("/api/channels", requireUser, async (req, res, next) => {
   try {
     const { rows } = await pool.query(
@@ -2710,6 +2776,7 @@ app.patch("/api/admin/support/:id", requireAdmin, async (req, res, next) => {
 });
 
 const reportCounts = new Map();
+const passwordAttempts = new Map();
 app.post("/api/reports", requireUser, async (req, res, next) => {
   const day = `${req.user.id}:${new Date().toISOString().slice(0, 10)}`;
   if ((reportCounts.get(day) || 0) >= 3) return res.status(429).json({ error: "You can send 3 user reports a day." });

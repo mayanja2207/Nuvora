@@ -114,6 +114,12 @@ jobs:
           else
             cp artifacts/nuvora-debug.apk artifacts/nuvora.apk
           fi
+          SIGNER="$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          "$SIGNER" verify --min-sdk-version 23 artifacts/nuvora.apk
+          {
+            echo "### APK ready"
+            echo "Size: $(stat -c %s artifacts/nuvora.apk) bytes. A downloaded copy must match this exactly."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifacts
         uses: actions/upload-artifact@v4
