@@ -843,8 +843,12 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                     throw cancelled
                 } catch (error: Exception) {
                     if (error is HttpException && error.code() in listOf(401, 403)) {
-                        expireSession(serverError(error))
-                        return@launch
+                        val reason = serverError(error)
+                        // A refused action (a block, an admins-only group) must not sign anyone out.
+                        if (error.code() == 401 || reason.contains("banned", true)) {
+                            expireSession(reason)
+                            return@launch
+                        }
                     }
                     mutableState.value = mutableState.value.copy(
                         connection = if (error is SecurityException) "Connected" else "Offline",
@@ -866,8 +870,12 @@ class AccountViewModel(private val context: Context) : ViewModel() {
             mutableState.value = mutableState.value.copy(connection = "Connected")
         } catch (error: Exception) {
             if (error is HttpException && error.code() in listOf(401, 403)) {
-                expireSession(serverError(error))
-                return
+                val reason = serverError(error)
+                // A refused action (a block, an admins-only group) must not sign anyone out.
+                if (error.code() == 401 || reason.contains("banned", true)) {
+                    expireSession(reason)
+                    return
+                }
             }
             mutableState.value = mutableState.value.copy(
                 connection = if (error is SecurityException) "Connected" else "Offline",
@@ -899,7 +907,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
         mutableState.value = AppState(
             loading = false,
             connection = "Signed out",
-            error = if (reason.contains("banned", true)) "Your account has been banned." else "Your session expired. Sign in again.",
+            error = if (reason.contains("banned", true)) "Your account has been banned." else "You were signed out. This account may have signed in on another phone.",
         )
     }
 
@@ -1188,12 +1196,12 @@ private fun WelcomeScreen(onGetStarted: () -> Unit, onSignIn: () -> Unit) {
         ) {
             Spacer(Modifier.weight(1f))
             Image(
-                androidx.compose.ui.res.painterResource(R.drawable.art_splash), contentDescription = "NUVORA Premium. Connect Beyond Limits",
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop, alignment = Alignment.TopCenter,
-                modifier = Modifier.fillMaxWidth().height(430.dp).clip(RoundedCornerShape(28.dp)),
+                androidx.compose.ui.res.painterResource(R.drawable.art_welcome), contentDescription = "NUVORA Premium. Connect Beyond Limits",
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.fillMaxWidth().weight(6f, fill = false).clip(RoundedCornerShape(28.dp)),
             )
             Spacer(Modifier.weight(1f))
-            PrimaryButton("Get Started  →", false, onGetStarted)
+            PrimaryButton("Get Started", false, onGetStarted)
             Spacer(Modifier.height(12.dp))
             SecondaryButton("Sign In", false, onSignIn)
             Spacer(Modifier.height(28.dp))
@@ -1242,7 +1250,9 @@ private fun LoginScreen(
             onClick = onRecovery,
             modifier = Modifier.align(Alignment.End),
         ) { Text("Forgot password?", color = ElectricBlue, fontSize = 13.sp) }
-        PrimaryButton(if (upgrading) "Link existing account" else "Sign in", state.busy) {
+        val complete = phoneNumber.isNotBlank() && email.isNotBlank() && password.isNotBlank() && (!upgrading || username.isNotBlank())
+        if (!complete) Text("Enter your phone, email and password to sign in.", color = SecondaryText, fontSize = 12.sp)
+        PrimaryButton(if (upgrading) "Link existing account" else "Sign In", state.busy || !complete) {
             if (upgrading) onUpgrade(username, phoneNumber, email, password)
             else onLogin(phoneNumber, email, password)
         }
@@ -1256,9 +1266,8 @@ private fun LoginScreen(
                 fontSize = 12.sp,
             )
         }
-        TextButton(onClick = onRegister, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text("Create account", color = SecondaryText)
-        }
+        Text("or", color = SecondaryText, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
+        SecondaryButton("Create an Account", false, onRegister)
     }
 }
 
@@ -2097,13 +2106,27 @@ private fun ConversationScreen(
             Drafts.remove(state.contact?.id.orEmpty())
         }
     }
+    var isBlocked by remember(peer) { mutableStateOf(false) }
+    var askBlock by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(peer) {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChatTools.isBlocked(state.session?.token.orEmpty(), peer) }
+            ?.let { isBlocked = it }
+    }
     fun block(blocked: Boolean) {
         scope.launch {
             val done = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 ChatTools.block(state.session?.token.orEmpty(), peer, blocked)
             }
+            if (done) isBlocked = blocked
             val result = if (!done) "Couldn't update. Check your connection." else if (blocked) "Blocked" else "Unblocked"
             android.widget.Toast.makeText(context, result, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+    if (askBlock) BlockDialog(state.contact?.nickname ?: "this person", { askBlock = false }) { reason, report ->
+        askBlock = false
+        block(true)
+        if (report) scope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ChatTools.report(state.session?.token.orEmpty(), peer, reason) }
         }
     }
     if (timerMenu) AlertDialog(
@@ -2131,7 +2154,7 @@ private fun ConversationScreen(
             replyTo?.let {
                 Text("↩ $it   ✕", color = ElectricBlue, fontSize = 12.sp, modifier = Modifier.clickable { replyTo = null }.padding(horizontal = 18.dp, vertical = 4.dp))
             }
-            Row(
+            if (isBlocked) BlockedBar({ confirmClear = true }, { block(false) }) else Row(
                 Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -2163,8 +2186,7 @@ private fun ConversationScreen(
                             (if (ChatTools.muted(context, peer)) "Unmute" else "Mute notifications") to { ChatTools.toggleMute(context, peer) },
                             "Disappearing messages" to { timerMenu = true },
                             (if (onlyStarred) "Show all messages" else "Starred messages") to { onlyStarred = !onlyStarred },
-                            "Block" to { block(true) },
-                            "Unblock" to { block(false) },
+                            (if (isBlocked) "Unblock" else "Block") to { if (isBlocked) block(false) else askBlock = true },
                             "Change wallpaper" to { Prefs.nextWallpaper(context) },
                             "Clear chat" to { confirmClear = true },
                             "Report user" to { reporting = true },

@@ -4,7 +4,10 @@ export const UUID_PATTERN =
 export function validNickname(value) {
   if (typeof value !== "string") return null;
   if (/[\u0000-\u001f\u007f]/u.test(value)) return null;
-  const nickname = value.trim().replace(/\s+/g, " ");
+  // Ticks, crowns, stars and gems are reserved for badges the server grants.
+  const nickname = value.replace(/[\u2713\u2714\u2705\u2611\u2605\u2606\u2B50\u{1F451}\u{1F48E}\u{1F5F8}\u{1F31F}\u{1F4A0}]/gu, "")
+    .trim().replace(/\s+/g, " ");
+  if (/nuvora\s*(assistant|team|support|admin)/i.test(nickname)) return null;
   if (nickname.length < 2 || nickname.length > 32) return null;
   return nickname;
 }

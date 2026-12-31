@@ -43,6 +43,26 @@ object ChatTools {
         }
     }
 
+    fun report(token: String, userId: String, reason: String) {
+        runCatching {
+            val body = JSONObject().put("reportedUserId", userId).put("body", "Blocked and reported: $reason")
+                .toString().toRequestBody("application/json".toMediaType())
+            OkHttpClient().newCall(
+                Request.Builder().url(BuildConfig.API_BASE_URL + "api/reports").header("Authorization", "Bearer $token").post(body).build(),
+            ).execute().close()
+        }
+    }
+
+    /** Null when the list can't be fetched. */
+    fun isBlocked(token: String, userId: String): Boolean? = runCatching {
+        OkHttpClient().newCall(
+            Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/blocks").header("Authorization", "Bearer $token").build(),
+        ).execute().use {
+            val ids = JSONObject(it.body!!.string()).getJSONArray("ids")
+            (0 until ids.length()).any { index -> ids.getString(index) == userId }
+        }
+    }.getOrNull()
+
     fun block(token: String, userId: String, blocked: Boolean): Boolean = runCatching {
         val body = JSONObject().put("userId", userId).put("blocked", blocked).toString().toRequestBody("application/json".toMediaType())
         OkHttpClient().newCall(

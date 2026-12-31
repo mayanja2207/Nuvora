@@ -96,7 +96,7 @@ app.use("/api/native", (req, res, next) => {
   if (req.method === "POST") {
     const path = req.path;
     res.on("finish", () => {
-      if (res.statusCode >= 300 || !req.user) return;
+      if (res.statusCode >= 300 || !req.user || req.silenced) return;
       let ids = [];
       if (path === "/calls") ids = [req.body?.calleeId];
       else if (/\/messages$/.test(path) || path === "/messages") {
@@ -828,20 +828,31 @@ app.get("/api/native/users/:userId/key", requireUser, async (req, res, next) => 
   }
 });
 
-// Stops messages and calls in either direction once someone is blocked.
+// The person who blocked is asked to unblock first. The blocked person is never told:
+// their message or call appears to go out, and nothing arrives.
 async function notBlocked(req, res, next) {
   const other = String(req.body?.recipientId || req.body?.calleeId || "");
   if (!validUserId(other)) return next();
   try {
     const { rows } = await pool.query(
-      "SELECT 1 FROM native_blocks WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)",
+      "SELECT blocker_id FROM native_blocks WHERE (blocker_id = $1 AND blocked_id = $2) OR (blocker_id = $2 AND blocked_id = $1)",
       [req.user.id, other]);
-    if (rows[0]) return res.status(403).json({ error: "You can't message or call this person." });
+    if (rows.some((row) => row.blocker_id === req.user.id)) return res.status(403).json({ error: "Unblock this person first." });
+    req.silenced = rows.length > 0;
     next();
   } catch (error) {
     next(error);
   }
 }
+
+app.get("/api/native/blocks", requireUser, async (req, res, next) => {
+  try {
+    const { rows } = await pool.query("SELECT blocked_id FROM native_blocks WHERE blocker_id = $1", [req.user.id]);
+    res.json({ ids: rows.map((row) => row.blocked_id) });
+  } catch (error) {
+    next(error);
+  }
+});
 
 app.post("/api/native/block", requireUser, async (req, res, next) => {
   const other = String(req.body?.userId || "");
@@ -865,6 +876,7 @@ app.post("/api/native/messages", requireUser, notBlocked, async (req, res, next)
   if (!allowAttempt(nativeMessageAttempts, req.user.id, 60, 60 * 1000)) {
     return res.status(429).json({ error: "Too many messages. Please wait before sending more." });
   }
+  if (req.silenced) return res.status(202).json({ id: messageId, created_at: new Date().toISOString(), status: "queued" });
   try {
     const { rows: senders } = await pool.query(
       "SELECT id FROM users WHERE id = $1 AND native_public_key IS NOT NULL",
@@ -1215,7 +1227,7 @@ app.post("/api/native/calls", requireUser, notBlocked, (req, res) => {
   liveCall();
   for (const [key, call] of calls) if (call.from === from) calls.delete(key);
   const id = String(Date.now()) + Math.random().toString(36).slice(2, 10);
-  calls.set(id, { from, to, name: req.user.nickname || req.user.username || "NUVORA user", offer: req.body.offer, at: Date.now() });
+  calls.set(id, { from, to: req.silenced ? "nobody" : to, name: req.user.nickname || req.user.username || "NUVORA user", offer: req.body.offer, at: Date.now() });
   res.json({ id });
 });
 

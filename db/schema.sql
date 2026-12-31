@@ -323,3 +323,5 @@ CREATE TABLE IF NOT EXISTS group_join_requests (
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   PRIMARY KEY (group_id, user_id)
 );
+
+UPDATE users SET nickname = BTRIM(TRANSLATE(nickname, '✓✔✅☑★☆⭐👑💎🌟', '')) WHERE nickname ~ '[✓✔✅☑★☆⭐👑💎🌟]' AND CHAR_LENGTH(BTRIM(TRANSLATE(nickname, '✓✔✅☑★☆⭐👑💎🌟', ''))) >= 2;

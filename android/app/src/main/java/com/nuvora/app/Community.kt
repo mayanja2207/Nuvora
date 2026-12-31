@@ -276,4 +276,8 @@ fun TierBadge(userId: String, size: Int = 20) {
         androidx.compose.ui.res.painterResource(plan.picture), contentDescription = plan.name,
         modifier = Modifier.padding(start = 4.dp).size(size.dp),
     )
+    androidx.compose.material3.Icon(
+        androidx.compose.ui.res.painterResource(R.drawable.ic_elite_tick), contentDescription = "Verified paid member",
+        tint = plan.colour, modifier = Modifier.padding(start = 3.dp).size((size * 0.8f).dp),
+    )
 }

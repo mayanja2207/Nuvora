@@ -306,7 +306,7 @@ class NativeRepository(
                 api.markDelivered(authorization, pending.id)
                 if (!body.startsWith("nv") || body.startsWith("nvfile:")) received++
             } catch (error: HttpException) {
-                if (error.code() in listOf(401, 403)) throw error
+                if (error.code() == 401) throw error
             }
         }
         return received
@@ -359,7 +359,7 @@ class NativeRepository(
                     }
                     dao.updateStatus(account.id, message.id, "sent")
                 } catch (error: HttpException) {
-                    if (error.code() in listOf(401, 403)) throw error // otherwise keep it queued and carry on
+                    if (error.code() == 401) throw error // otherwise keep it queued and carry on
                 } catch (_: java.io.IOException) {
                     return
                 }
@@ -384,7 +384,7 @@ class NativeRepository(
                 )
                 dao.updateStatus(account.id, message.id, "sent")
             } catch (error: HttpException) {
-                if (error.code() in listOf(401, 403)) throw error // otherwise keep it queued and carry on
+                if (error.code() == 401) throw error // otherwise keep it queued and carry on
             } catch (_: java.io.IOException) {
                 return
             }
