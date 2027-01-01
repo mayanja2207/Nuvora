@@ -11,7 +11,7 @@ def releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
 def hasReleaseSigning = releaseKeystore && releaseAlias && releaseStorePassword && releaseKeyPassword
 def configuredServerBaseUrl = project.findProperty("NUVORA_API_BASE_URL") ?:
     System.getenv("NUVORA_API_BASE_URL") ?:
-    "https://nuvora-n6dl.onrender.com/"
+    "https://nuvora-1nmn.onrender.com/"
 def serverBaseUrl = configuredServerBaseUrl.toString().trim()
 def serverBaseUri = java.net.URI.create(serverBaseUrl)
 if (serverBaseUri.scheme != "https" || serverBaseUri.host == null ||
