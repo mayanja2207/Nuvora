@@ -31,7 +31,7 @@ fun UpdateGate() {
             // If the check fails, people keep using the app.
             runCatching {
                 val data = withContext(Dispatchers.IO) {
-                    OkHttpClient().newCall(Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/version").build())
+                    com.nuvora.app.Net.client.newCall(Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/version").build())
                         .execute().use { JSONObject(it.body!!.string()) }
                 }
                 needed = if (data.optInt("build") > BuildConfig.VERSION_CODE) data.getString("url") else ""
@@ -42,13 +42,13 @@ fun UpdateGate() {
     if (needed.isEmpty()) return
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF070B24)).padding(32.dp),
+            Modifier.fillMaxSize().background(Color(0xFF030624)).padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Image(painterResource(R.drawable.nuvora_logo), contentDescription = null, modifier = Modifier.size(150.dp))
             Text("Update required", color = Color.White, fontSize = 26.sp)
             Spacer(Modifier.height(10.dp))
-            Text("A new version of NUVORA is ready. Update to continue.", color = Color(0xFFA6B5D8))
+            Text("A new version of NUVORA is ready. Update to continue.", color = Color(0xFFAAB8DD))
             Spacer(Modifier.height(24.dp))
             Button(onClick = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(needed))) } }) { Text("Update now") }
         }

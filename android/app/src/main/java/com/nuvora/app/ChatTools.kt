@@ -47,7 +47,7 @@ object ChatTools {
         runCatching {
             val body = JSONObject().put("reportedUserId", userId).put("body", "Blocked and reported: $reason")
                 .toString().toRequestBody("application/json".toMediaType())
-            OkHttpClient().newCall(
+            com.nuvora.app.Net.client.newCall(
                 Request.Builder().url(BuildConfig.API_BASE_URL + "api/reports").header("Authorization", "Bearer $token").post(body).build(),
             ).execute().close()
         }
@@ -55,7 +55,7 @@ object ChatTools {
 
     /** Null when the list can't be fetched. */
     fun isBlocked(token: String, userId: String): Boolean? = runCatching {
-        OkHttpClient().newCall(
+        com.nuvora.app.Net.client.newCall(
             Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/blocks").header("Authorization", "Bearer $token").build(),
         ).execute().use {
             val ids = JSONObject(it.body!!.string()).getJSONArray("ids")
@@ -65,7 +65,7 @@ object ChatTools {
 
     fun block(token: String, userId: String, blocked: Boolean): Boolean = runCatching {
         val body = JSONObject().put("userId", userId).put("blocked", blocked).toString().toRequestBody("application/json".toMediaType())
-        OkHttpClient().newCall(
+        com.nuvora.app.Net.client.newCall(
             Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/block").header("Authorization", "Bearer $token").post(body).build(),
         ).execute().use { it.isSuccessful }
     }.getOrDefault(false)

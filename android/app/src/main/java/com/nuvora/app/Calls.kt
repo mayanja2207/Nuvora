@@ -38,7 +38,7 @@ object CallRequest {
 
 private data class Call(val id: String, val name: String, val peerId: String, val offer: String?, val incoming: Boolean, val video: Boolean, val photo: String?)
 
-private val http = OkHttpClient()
+private val http = com.nuvora.app.Net.client
 
 private suspend fun api(token: String, path: String, body: JSONObject? = null): JSONObject = withContext(Dispatchers.IO) {
     val request = Request.Builder()
@@ -279,7 +279,7 @@ fun CallHost(token: String) {
     }
 
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(Color(0xFF070B24))) {
+        Box(Modifier.fillMaxSize().background(Color(0xFF030624))) {
             val active = engine
             val remote = active?.remoteView
             val local = active?.localView
@@ -295,7 +295,7 @@ fun CallHost(token: String) {
                 }
                 Text(current.name, color = Color.White, fontSize = 30.sp)
                 Spacer(Modifier.height(10.dp))
-                Text(status, color = Color(0xFFA6B5D8))
+                Text(status, color = Color(0xFFAAB8DD))
                 Spacer(Modifier.height(32.dp))
                 if (active != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedButton(onClick = { muted = !muted; active.mute(muted) }) { Text(if (muted) "Unmute" else "Mute") }
@@ -335,7 +335,8 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
         (0 until list.length()).map { list.getJSONObject(it) }
     }
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        if (items.isEmpty()) item { Text("No calls yet. Open a chat and tap Call.", color = Color(0xFFA6B5D8)) }
+        item { SectionHeading("Recent calls", "Kept on this phone only") }
+        if (items.isEmpty()) item { Text("No calls yet. Open a chat and tap Call.", color = Color(0xFFAAB8DD)) }
         items(items.size) { index ->
             val entry = items[index]
             val peer = entry.optString("peer")
@@ -346,7 +347,7 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
                 Column(Modifier.weight(1f)) {
                     Text(entry.getString("name"), color = if (missed) Color(0xFFFF6B6B) else Color.White, fontSize = 17.sp)
                     val kind = if (missed) "↙ Missed" else if (entry.getBoolean("incoming")) "↙ Incoming" else "↗ Outgoing"
-                    Text(kind + " • " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(entry.getLong("at")), color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                    Text(kind + " • " + java.text.SimpleDateFormat("d MMM HH:mm", java.util.Locale.getDefault()).format(entry.getLong("at")), color = Color(0xFFAAB8DD), fontSize = 12.sp)
                 }
                 if (peer.isNotEmpty()) {
                     TextButton(onClick = { onOpen(peer, entry.getString("name")) }) { Text("Chat") }

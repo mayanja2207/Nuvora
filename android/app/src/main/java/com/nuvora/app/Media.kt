@@ -73,7 +73,7 @@ fun Waveform(levels: List<Int>, progress: Float, modifier: Modifier) {
         bars.forEachIndexed { index, level ->
             val height = size.height * (level.coerceIn(8, 100) / 100f)
             drawRoundRect(
-                color = if (index < progress * bars.size) Color(0xFF29D3FF) else Color(0x88FFFFFF),
+                color = if (index < progress * bars.size) Color(0xFF35DFFF) else Color(0x88FFFFFF),
                 topLeft = Offset(index * step, (size.height - height) / 2),
                 size = Size(step * 0.6f, height),
                 cornerRadius = CornerRadius(step * 0.3f),

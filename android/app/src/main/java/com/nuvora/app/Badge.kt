@@ -17,7 +17,7 @@ import androidx.compose.ui.unit.sp
 fun UnreadBadge(count: Int, modifier: Modifier = Modifier) {
     if (count <= 0) return
     Box(
-        modifier.defaultMinSize(minWidth = 24.dp, minHeight = 24.dp).background(Color(0xFF29D3FF), CircleShape).padding(horizontal = 7.dp),
+        modifier.defaultMinSize(minWidth = 24.dp, minHeight = 24.dp).background(Color(0xFF35DFFF), CircleShape).padding(horizontal = 7.dp),
         contentAlignment = Alignment.Center,
     ) { Text(if (count > 999) "999+" else "$count", color = Color(0xFF030624), fontSize = 12.sp, fontWeight = FontWeight.ExtraBold) }
 }

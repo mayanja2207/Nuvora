@@ -36,10 +36,10 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val web = OkHttpClient()
-private val backgrounds = listOf(Color(0xFF1A2150), Color(0xFF6D28D9), Color(0xFF0369A1), Color(0xFF9D174D), Color(0xFF065F46))
+private val web = com.nuvora.app.Net.client
+private val backgrounds = listOf(Color(0xFF141D49), Color(0xFF6D28D9), Color(0xFF0369A1), Color(0xFF9D174D), Color(0xFF065F46))
 private val Ink = Color(0xFFEAF0FF)
-private val Muted = Color(0xFFA6B5D8)
+private val Muted = Color(0xFFAAB8DD)
 
 private suspend fun call(token: String, path: String, method: String = "GET", body: JSONObject? = null): String = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/" + path)
@@ -140,7 +140,7 @@ fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (Stri
                         Text(if (busy) "Posting…" else "Tap to add status", color = Muted, fontSize = 13.sp)
                     }
                 }
-                Text("Recent Updates", color = Ink, fontSize = 17.sp, modifier = Modifier.padding(vertical = 12.dp))
+                SectionHeading("Recent updates", "Shared for 24 hours")
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     items(feed.filter { !it.getBoolean("mine") }.distinctBy { it.getString("userId") }, key = { it.getString("id") }) { item ->
                         Column(Modifier.clickable { open = item }, horizontalAlignment = Alignment.CenterHorizontally) {
@@ -192,7 +192,7 @@ fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (Stri
                     }
                 }
                 Text("Type first to add a caption to a photo or video.", fontSize = 11.sp)
-                Text("Visible to your contacts for 24 hours. Status is not end-to-end encrypted.", fontSize = 11.sp)
+                Text("Privacy: visible to your selected contacts for 24 hours. Status content is not end-to-end encrypted.", fontSize = 11.sp, color = Color(0xFFFFD27A))
             }
         },
         confirmButton = { TextButton(enabled = draft.isNotBlank() && !busy, onClick = { composing = false; post(null) }) { Text("Post text") } },

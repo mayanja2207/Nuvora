@@ -23,7 +23,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 
 /** Choices that stay on this phone. */
 object Prefs {
-    private val wallpapers = listOf(Color(0xFF070B24), Color(0xFF000000), Color(0xFF17103A), Color(0xFF06233A), Color(0xFF2A2005), Color(0xFF250A3A), Color(0xFF042A24))
+    private val wallpapers = listOf(Color(0xFF030624), Color(0xFF000000), Color(0xFF17103A), Color(0xFF06233A), Color(0xFF2A2005), Color(0xFF250A3A), Color(0xFF042A24))
     var pinned by mutableStateOf(emptySet<String>())
         private set
     var wallpaperIndex by mutableStateOf(0)
@@ -67,7 +67,7 @@ object Prefs {
             wallpapers.forEachIndexed { index, color ->
                 Box(
                     Modifier.size(34.dp).clip(CircleShape).background(color)
-                        .border(2.dp, if (index == wallpaperIndex) Color(0xFF2F9BFF) else Color(0xFF33406E), CircleShape)
+                        .border(2.dp, if (index == wallpaperIndex) Color(0xFF087CFF) else Color(0xFF344777), CircleShape)
                         .clickable {
                             if (index >= 4 && !Membership.premium) {
                                 android.widget.Toast.makeText(context, "This wallpaper is for ELITE members", android.widget.Toast.LENGTH_SHORT).show()
@@ -91,7 +91,7 @@ fun SettingsItem(icon: String, tint: Color, title: String, detail: String, onCli
         Spacer(Modifier.width(16.dp))
         Column {
             Text(title, color = Color(0xFFEAF0FF), fontSize = 16.sp)
-            Text(detail, color = Color(0xFFA6B5D8), fontSize = 12.sp)
+            Text(detail, color = Color(0xFFAAB8DD), fontSize = 12.sp)
         }
     }
 }

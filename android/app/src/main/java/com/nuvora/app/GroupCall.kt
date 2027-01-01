@@ -27,7 +27,7 @@ import org.json.JSONObject
 import org.webrtc.*
 import org.webrtc.audio.JavaAudioDeviceModule
 
-private val roomClient = OkHttpClient()
+private val roomClient = com.nuvora.app.Net.client
 
 private suspend fun room(token: String, path: String, body: JSONObject = JSONObject()): JSONObject = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/rooms/" + path)
@@ -174,12 +174,12 @@ fun GroupCallDialog(token: String, groupId: String, name: String, onClose: () ->
     }
     Dialog(onDismissRequest = {}, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.fillMaxSize().background(Color(0xFF070B24)).padding(28.dp),
+            Modifier.fillMaxSize().background(Color(0xFF030624)).padding(28.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             FacePhoto(name, null, 130)
             Text(name, color = Color.White, fontSize = 26.sp)
-            Text(status, color = Color(0xFFA6B5D8))
+            Text(status, color = Color(0xFFAAB8DD))
             people.forEach { Text(it, color = Color.White, modifier = Modifier.padding(top = 8.dp)) }
             Spacer(Modifier.height(36.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {

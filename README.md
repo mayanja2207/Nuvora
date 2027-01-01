@@ -58,3 +58,13 @@ For a signed release build, configure GitHub repository Actions secrets `ANDROID
 - The Android app polls the REST API and retries background synchronization when network access returns.
 - Password recovery requests are reviewed at the admin dashboard; four-digit recovery codes are single-use and expire after 24 hours. Admins can see pending, active, used, and expired requests.
 - The API is internet-accessible and does not cryptographically attest that a request came from the official Android app; the website is the only part restricted to the app-only experience.
+
+
+## V42.1 merge and upgrade notes
+
+- Merged the Claude V42 source with the NUVORA V42 visual theme and release metadata.
+- Restored the shared network client and sign-in connection diagnostic (`Net` / `ConnectionCheck`).
+- Routed the native API, assistant, calls, and reporting HTTP requests through the shared network client where already supported by the source.
+- Kept existing authentication, database, messaging, and server route implementations from the Claude V42 source.
+- This release does not claim a new cryptographic protocol or independently verified end-to-end encryption audit.
+- Android compilation and live-server integration must be verified in CI before release.

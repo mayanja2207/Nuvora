@@ -29,7 +29,7 @@ import org.json.JSONObject
 
 object Assistant { var unread by mutableStateOf(0) }
 
-private val assistantClient = OkHttpClient()
+private val assistantClient = com.nuvora.app.Net.client
 
 suspend fun assistantCall(token: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/" + path).header("Authorization", "Bearer $token")
@@ -53,7 +53,7 @@ fun AssistantRow(token: String) {
     }
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .background(if (Assistant.unread > 0) Color(0xFF2A1F6E) else Color(0xFF10163A), RoundedCornerShape(16.dp))
+            .background(if (Assistant.unread > 0) Color(0xFF2A1F6E) else Color(0xFF0B1233), RoundedCornerShape(16.dp))
             .clickable { open = true }.padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -61,7 +61,7 @@ fun AssistantRow(token: String) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text("NUVORA Assistant ✔", color = Color.White, fontWeight = FontWeight.Bold)
-            Text(if (Assistant.unread > 0) "You have new messages" else "Announcements and help", color = Color(0xFFA6B5D8), fontSize = 13.sp)
+            Text(if (Assistant.unread > 0) "You have new messages" else "Announcements and help", color = Color(0xFFAAB8DD), fontSize = 13.sp)
         }
         UnreadBadge(Assistant.unread)
     }
@@ -93,9 +93,9 @@ private fun AssistantChat(token: String, onClose: () -> Unit) {
     }
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.scrollToItem(messages.size - 1) }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF070B24)).padding(12.dp)) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF030624)).padding(12.dp)) {
             TextButton(onClick = onClose) { Text("‹ NUVORA Assistant") }
-            Text("Messages here are read by the NUVORA team and are not end-to-end encrypted.", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+            Text("Messages here are read by the NUVORA team and are not end-to-end encrypted.", color = Color(0xFFAAB8DD), fontSize = 11.sp)
             LazyColumn(Modifier.weight(1f), state = list) {
                 items(messages, key = { it.getString("id") }) { item ->
                     val mine = !item.getBoolean("fromAdmin")

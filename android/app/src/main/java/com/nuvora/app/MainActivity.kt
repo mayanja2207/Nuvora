@@ -118,12 +118,12 @@ import android.content.pm.PackageManager
 import retrofit2.HttpException
 
 private val Midnight = Color(0xFF030624)
-private val ElectricBlue = Color(0xFF2F9BFF)
-private val ElectricViolet = Color(0xFF7C3AED)
+private val ElectricBlue = Color(0xFF087CFF)
+private val ElectricViolet = Color(0xFF982BFF)
 private val IceWhite = Color(0xFFEAF0FF)
-private val SecondaryText = Color(0xFFA6B5D8)
-private val Panel = Color(0xFF10163A)
-private val PanelLight = Color(0xFF1A2150)
+private val SecondaryText = Color(0xFFAAB8DD)
+private val Panel = Color(0xFF0B1233)
+private val PanelLight = Color(0xFF141D49)
 private val OnlineGreen = Color(0xFF42D6A4)
 private val ErrorRed = Color(0xFFFF858C)
 private val CallingCodes = listOf(
@@ -237,8 +237,8 @@ class MainActivity : ComponentActivity() {
             MaterialTheme(
                 colorScheme = androidx.compose.material3.darkColorScheme(
                     primary = Blue, onPrimary = Color.White, secondary = Violet, background = Midnight,
-                    surface = Color(0xFF10163A), surfaceContainer = Color(0xFF10163A), onSurface = Color(0xFFEAF0FF),
-                    onBackground = Color(0xFFEAF0FF), onSurfaceVariant = Color(0xFFA6B5D8),
+                    surface = Color(0xFF0B1233), surfaceContainer = Color(0xFF0B1233), onSurface = Color(0xFFEAF0FF),
+                    onBackground = Color(0xFFEAF0FF), onSurfaceVariant = Color(0xFFAAB8DD),
                 ),
             ) {
                 Surface(Modifier.fillMaxSize(), color = Midnight) {
@@ -955,7 +955,7 @@ class AccountViewModel(private val context: Context) : ViewModel() {
                 else -> serverError(error)
             }
         } else if (error is IOException) {
-            "NUVORA could not reach its server. Check your internet connection and try again."
+            Net.explain(error)
         } else {
             error.message ?: "Could not complete the request."
         }
@@ -1269,6 +1269,7 @@ private fun LoginScreen(
         }
         Text("or", color = SecondaryText, modifier = Modifier.align(Alignment.CenterHorizontally).padding(vertical = 6.dp))
         SecondaryButton("Create an Account", false, onRegister)
+        ConnectionCheck()
     }
 }
 
@@ -2509,7 +2510,7 @@ private fun MessageBubble(message: LocalMessage) {
                 if (message.outgoing) {
                     Spacer(Modifier.width(4.dp))
                     val color = when (message.status) {
-                        "read" -> Color(0xFF29D3FF)
+                        "read" -> Color(0xFF35DFFF)
                         "delivered" -> IceWhite.copy(alpha = 0.75f)
                         else -> IceWhite.copy(alpha = 0.65f)
                     }

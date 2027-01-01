@@ -42,7 +42,7 @@ fun BlockDialog(name: String, onDismiss: () -> Unit, onBlock: (reason: String, r
 @Composable
 fun BlockedBar(onDelete: () -> Unit, onUnblock: () -> Unit) {
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text("You blocked this person.", color = Color(0xFFA6B5D8), fontSize = 13.sp)
+        Text("You blocked this person.", color = Color(0xFFAAB8DD), fontSize = 13.sp)
         Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             TextButton(onClick = onDelete) { Text("🗑 Delete chat", color = Color(0xFFFF6B6B)) }
             TextButton(onClick = onUnblock) { Text("⊘ Unblock", color = Color(0xFF2EE66B)) }

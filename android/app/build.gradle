@@ -34,7 +34,7 @@ android {
         minSdk 23
         targetSdk 35
         versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
-        versionName "1.0.0"
+        versionName "42.1.0"
         // Push settings from the GOOGLE_SERVICES_JSON secret. A missing or badly pasted secret never stops the build.
         def firebaseJson = System.getenv("GOOGLE_SERVICES_JSON")
         def alreadySet = file("src/main/res/values/firebase.xml").with { it.exists() && it.text.contains("google_app_id") }

@@ -53,7 +53,7 @@ fun LockGate() {
     }
     LaunchedEffect(Unit) { unlock() }
     Dialog(onDismissRequest = {}, properties = DialogProperties(dismissOnBackPress = false, usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF070B24)), Arrangement.Center, Alignment.CenterHorizontally) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF030624)), Arrangement.Center, Alignment.CenterHorizontally) {
             Text("🔒 NUVORA is locked", color = Color.White, fontSize = 22.sp)
             Spacer(Modifier.height(24.dp))
             Button(onClick = { unlock() }) { Text("Unlock") }

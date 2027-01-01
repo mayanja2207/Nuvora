@@ -121,7 +121,7 @@ fun DataBudgetSettings() {
     var limit by remember { mutableStateOf(DataBudget.limit(context)) }
     val used = remember { DataBudget.usedToday(context) / 1_048_576.0 }
     Text("Data budget", color = Color.White)
-    Text("NUVORA used %.1f MB today. Get a warning at:".format(used), color = Color(0xFFA6B5D8), fontSize = 12.sp)
+    Text("NUVORA used %.1f MB today. Get a warning at:".format(used), color = Color(0xFFAAB8DD), fontSize = 12.sp)
     Row {
         listOf(0, 20, 50, 100).forEach { value ->
             TextButton(onClick = { limit = value; DataBudget.setLimit(context, value) }) {

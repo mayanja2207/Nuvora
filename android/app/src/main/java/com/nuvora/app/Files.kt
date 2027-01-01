@@ -35,7 +35,7 @@ import javax.crypto.spec.SecretKeySpec
 const val FILE_PREFIX = "nvfile:"
 const val REACT_PREFIX = "nvreact:" // nvreact:<message id>:<emoji>
 private const val MAX_BYTES = 10 * 1024 * 1024
-private val client = OkHttpClient.Builder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
+private val client = com.nuvora.app.Net.client.newBuilder().writeTimeout(5, TimeUnit.MINUTES).readTimeout(5, TimeUnit.MINUTES).build()
 
 fun fileLabel(text: String): String =
     if (text.contains("nvtimer:")) "Disappearing messages changed"
@@ -173,17 +173,17 @@ fun VoiceButton(token: String, peerId: String, enabled: Boolean, onSend: (String
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 10.sp) }
+        status?.let { Text(it, color = Color(0xFFAAB8DD), fontSize = 10.sp) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (recorder != null) {
                 Text("● %d:%02d".format(seconds / 60, seconds % 60), color = Color(0xFFFF6B6B))
-                if (!locked) Text("  ‹ cancel  ▲ lock ", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                if (!locked) Text("  ‹ cancel  ▲ lock ", color = Color(0xFFAAB8DD), fontSize = 11.sp)
             }
             if (locked || preview) TextButton(onClick = { discard() }) { Text("Delete") }
             if (preview) TextButton(onClick = { listen() }) { Text(if (player == null) "▶ Play" else "⏹ Stop") }
             Box(
                 Modifier.size(52.dp)
-                    .background(if (recorder == null) Color(0xFF7C3AED) else Color(0xFFE5484D), androidx.compose.foundation.shape.CircleShape)
+                    .background(if (recorder == null) Color(0xFF982BFF) else Color(0xFFE5484D), androidx.compose.foundation.shape.CircleShape)
                     .pointerInput(enabled, peerId) {
                         awaitEachGesture {
                             val down = awaitFirstDown()
@@ -271,7 +271,7 @@ fun AttachButton(token: String, peerId: String, enabled: Boolean, onSend: (Strin
         }
     }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 10.sp) }
+        status?.let { Text(it, color = Color(0xFFAAB8DD), fontSize = 10.sp) }
         TextButton(onClick = { picker.launch("*/*") }, enabled = enabled && status == null) { Text("📎", fontSize = 22.sp) }
     }
 }
@@ -377,17 +377,17 @@ fun FileBubble(token: String, text: String, outgoing: Boolean, senderName: Strin
                 Column(Modifier.weight(1f)) {
                     Waveform(wave, if (duration > 0) position.toFloat() / duration else 0f, Modifier.fillMaxWidth().height(34.dp))
                     val time = if (player != null) position else 0
-                    Text("%d:%02d".format(time / 60000, time / 1000 % 60), color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                    Text("%d:%02d".format(time / 60000, time / 1000 % 60), color = Color(0xFFAAB8DD), fontSize = 11.sp)
                 }
             } else {
                 if (extension in IMAGE_TYPES) MediaPreview(token, info, false)
                 if (extension in VIDEO_TYPES) MediaPreview(token, info, true)
                 Text(name, color = Color.White, maxLines = 1)
-                Text("${info.optLong("size") / 1024} KB", color = Color(0xFFA6B5D8), fontSize = 11.sp)
+                Text("${info.optLong("size") / 1024} KB", color = Color(0xFFAAB8DD), fontSize = 11.sp)
                 if (!outgoing) TextButton(onClick = { save.launch(name) }) { Text("⬇ Save to phone", color = Color.White) }
             }
             if (voice && !name.startsWith("voice-")) Text(name, color = Color.White, fontSize = 12.sp, maxLines = 1)
-            status?.let { Text(it, color = Color(0xFFA6B5D8), fontSize = 11.sp) }
+            status?.let { Text(it, color = Color(0xFFAAB8DD), fontSize = 11.sp) }
         }
     }
 }

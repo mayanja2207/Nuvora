@@ -56,7 +56,7 @@ fun PushRegistration(session: String) {
             Thread {
                 runCatching {
                     val body = JSONObject().put("token", device).toString().toRequestBody("application/json".toMediaType())
-                    OkHttpClient().newCall(
+                    com.nuvora.app.Net.client.newCall(
                         Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/push-token")
                             .header("Authorization", "Bearer $session").post(body).build(),
                     ).execute().close()

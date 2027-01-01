@@ -514,11 +514,7 @@ class AuthRepository(
 
 object ApiClient {
     fun create(sessionStore: SessionStore): AuthRepository {
-        val client = OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .build()
+        val client = com.nuvora.app.Net.client
         val api = Retrofit.Builder()
             .baseUrl(BuildConfig.API_BASE_URL)
             .client(client)

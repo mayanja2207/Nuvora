@@ -15,7 +15,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val reportClient = OkHttpClient()
+private val reportClient = com.nuvora.app.Net.client
 
 private suspend fun send(token: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + path).header("Authorization", "Bearer $token")
@@ -64,8 +64,8 @@ fun ReportProblem(token: String) {
         androidx.compose.foundation.Image(
             androidx.compose.ui.res.painterResource(R.drawable.nuvora_logo), contentDescription = null, modifier = Modifier.size(96.dp),
         )
-        Text("Something not working?", color = Color.White, fontSize = 20.sp)
-        Text("Tell us about the issue and help us improve NUVORA.", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+        Text("Something not working?", color = Color.White, fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+        Text("Tell us what happened. Attach only information you are comfortable sharing with the NUVORA support team.", color = Color(0xFFAAB8DD), fontSize = 12.sp)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("Bug", "Login", "Messaging", "Safety").forEach { TextButton(onClick = { category = it }) { Text((if (category == it) "● " else "") + it, fontSize = 12.sp) } }
@@ -76,7 +76,7 @@ fun ReportProblem(token: String) {
         sent++
         "Sent. Reference #" + id.take(8)
     }
-    mine.take(5).forEach { Text(it, color = Color(0xFFA6B5D8), fontSize = 12.sp) }
+    mine.take(5).forEach { Text(it, color = Color(0xFFAAB8DD), fontSize = 12.sp) }
 }
 
 @Composable

@@ -16,7 +16,7 @@ import okhttp3.Request
 import org.json.JSONArray
 
 private data class Person(val id: String, val username: String, val name: String)
-private val searchClient = OkHttpClient()
+private val searchClient = com.nuvora.app.Net.client
 
 /** Searches all of NUVORA while you type the start of a username or name. */
 @Composable
@@ -59,7 +59,7 @@ fun PeopleResults(token: String, query: String, onOpen: (String, String) -> Unit
         }
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
-        if (status.isNotEmpty()) Text(status, color = Color(0xFFA6B5D8), fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
+        if (status.isNotEmpty()) Text(status, color = Color(0xFFAAB8DD), fontSize = 12.sp, modifier = Modifier.padding(vertical = 6.dp))
         people.take(5).forEach { person ->
             Row(Modifier.fillMaxWidth().clickable { onOpen(person.id, person.name) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column {
@@ -67,7 +67,7 @@ fun PeopleResults(token: String, query: String, onOpen: (String, String) -> Unit
                         Text(person.name, color = Color(0xFFEAF0FF), fontSize = 16.sp)
                         TierBadge(person.id)
                     }
-                    Text("@${person.username}", color = Color(0xFF2F9BFF), fontSize = 13.sp)
+                    Text("@${person.username}", color = Color(0xFF087CFF), fontSize = 13.sp)
                 }
             }
         }

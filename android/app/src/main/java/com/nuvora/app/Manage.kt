@@ -22,7 +22,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 
-private val manageClient = OkHttpClient()
+private val manageClient = com.nuvora.app.Net.client
 
 /** Owner and admin controls for a group or channel. The server enforces every permission. */
 @Composable
@@ -57,7 +57,7 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
         request(JSONObject().put("action", action).put("userId", userId).put("value", value))
     var newMember by remember { mutableStateOf("") }
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF070B24)).verticalScroll(rememberScrollState()).padding(18.dp)) {
+        Column(Modifier.fillMaxSize().background(Color(0xFF030624)).verticalScroll(rememberScrollState()).padding(18.dp)) {
             TextButton(onClick = onClose) { Text("‹ Back") }
             val data = info
             if (error.isNotEmpty()) Text(error, color = Color(0xFFFF6B6B))
@@ -68,16 +68,16 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
                 Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     FacePhoto(data.getString("name"), null, 110)
                     Text(data.getString("name"), color = Color.White, fontSize = 24.sp)
-                    Text((if (kind == "group") "Group · " else "Channel · ") + data.getInt("count") + " members", color = Color(0xFFA6B5D8))
+                    Text((if (kind == "group") "Group · " else "Channel · ") + data.getInt("count") + " members", color = Color(0xFFAAB8DD))
                 }
                 if (manager) {
-                    Text("Settings", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                    Text("Settings", color = Color(0xFF35DFFF), modifier = Modifier.padding(top = 18.dp))
                     OutlinedTextField(name, { name = it.take(48) }, Modifier.fillMaxWidth(), label = { Text("Edit name") }, singleLine = true)
                     TextButton(onClick = { act("rename", value = name); name = "" }, enabled = name.isNotBlank()) { Text("Save name") }
                     if (kind == "group") Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("Send new messages", color = Color.White)
-                            Text(if (data.getBoolean("adminsOnly")) "Only admins" else "Everyone", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                            Text(if (data.getBoolean("adminsOnly")) "Only admins" else "Everyone", color = Color(0xFFAAB8DD), fontSize = 12.sp)
                         }
                         Switch(data.getBoolean("adminsOnly"), { act("adminsOnly", value = it.toString()) })
                     }
@@ -86,7 +86,7 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
                 }
                 if (manager && kind == "group") {
                     val context = androidx.compose.ui.platform.LocalContext.current
-                    Text("Invite link", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                    Text("Invite link", color = Color(0xFF35DFFF), modifier = Modifier.padding(top = 18.dp))
                     val code = data.optString("invite")
                     if (code.isNotEmpty()) {
                         val link = BuildConfig.API_BASE_URL + "join/" + code
@@ -113,7 +113,7 @@ fun ManageDialog(token: String, kind: String, id: String, onClose: () -> Unit) {
                         }
                     }
                 }
-                Text("Members", color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 18.dp))
+                Text("Members", color = Color(0xFF35DFFF), modifier = Modifier.padding(top = 18.dp))
                 (0 until members.length()).map { members.getJSONObject(it) }.forEach { person ->
                     val theirs = person.getString("role")
                     val userId = person.getString("id")

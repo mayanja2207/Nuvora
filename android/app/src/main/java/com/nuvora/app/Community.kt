@@ -24,7 +24,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val communityClient = OkHttpClient()
+private val communityClient = com.nuvora.app.Net.client
 
 private suspend fun communityCall(token: String, path: String, body: JSONObject? = null): String = withContext(Dispatchers.IO) {
     val request = Request.Builder().url(BuildConfig.API_BASE_URL + "api/native/communities" + path).header("Authorization", "Bearer $token")
@@ -68,14 +68,14 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
         if (message.isNotEmpty()) Text(message, color = Color(0xFFFF6B6B))
         LazyRow { items(categories) { item -> TextButton(onClick = { filter = if (filter == item) "" else item }) { Text(if (filter == item) "● $item" else item) } } }
         listOf("Your communities" to true, "Discover" to false).forEach { (title, joined) ->
-            Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
+            SectionHeading(title, if (joined) "Places you belong to" else "Find your people")
             list.filter { it.getBoolean("joined") == joined && (filter.isEmpty() || it.optString("category") == filter) }.forEach { item ->
                 Row(Modifier.fillMaxWidth().neonCard().clickable { if (joined) run { open = JSONObject(communityCall(token, "/" + item.getString("id"))) } }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ring(item.getString("name"))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(item.getString("name"), color = Color.White)
-                        Text("${item.getInt("members")} members · ${item.optString("category")}", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                        Text("${item.getInt("members")} members · ${item.optString("category")}", color = Color(0xFFAAB8DD), fontSize = 12.sp)
                     }
                     if (!joined) Button(enabled = !item.optBoolean("requested"), onClick = {
                         run { communityCall(token, "/" + item.getString("id"), JSONObject().put("action", "join")); reload(); onChanged() }
@@ -115,10 +115,10 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
             reload(); onChanged()
         }
         Dialog(onDismissRequest = { open = null }) {
-            Surface(color = Color(0xFF10163A)) {
+            Surface(color = Color(0xFF0B1233)) {
                 Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).padding(18.dp)) {
                     Text(detail.getString("name"), color = Color.White, fontSize = 20.sp)
-                    Text(detail.getString("description"), color = Color(0xFFA6B5D8))
+                    Text(detail.getString("description"), color = Color(0xFFAAB8DD))
                     Text("Linked groups and channels", color = Color.White, modifier = Modifier.padding(top = 10.dp))
                     objects(detail.getJSONArray("links")).forEach { Text("• ${it.getString("name")} (${it.getString("kind")})", color = Color.White) }
                     if (owner) {
@@ -144,7 +144,7 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
                                 if (!person.getBoolean("owner")) TextButton(onClick = { act("remove", target = person.getString("id")) }) { Text("Remove") }
                             }
                         }
-                        Text("Add one of yours. Members who join get access to it.", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+                        Text("Add one of yours. Members who join get access to it.", color = Color(0xFFAAB8DD), fontSize = 12.sp)
                         groups.forEach { (groupId, groupName) -> TextButton(onClick = { act("link", "group", groupId) }) { Text("+ group: $groupName") } }
                         channels.forEach { (channelId, channelName) -> TextButton(onClick = { act("link", "channel", channelId) }) { Text("+ channel: $channelName") } }
                     } else TextButton(onClick = { act("leave") }) { Text("Leave community") }
@@ -164,7 +164,7 @@ private val plans = listOf(
         listOf("Gold crown badge", "Exclusive wallpapers", "Hide your read receipts", "Hide your last seen", "ELITE profile picture")),
     Plan("grand", "Grand Access", "$10 / month", Color(0xFFA64BFF), R.drawable.badge_grand,
         listOf("Grand Access badge", "Everything in ELITE", "Priority support", "Early feature access as it arrives")),
-    Plan("sponsor", "Grand Sponsor", "$100 / year", Color(0xFF29D3FF), R.drawable.badge_sponsor,
+    Plan("sponsor", "Grand Sponsor", "$100 / year", Color(0xFF35DFFF), R.drawable.badge_sponsor,
         listOf("Sponsor badge", "Everything in Grand Access", "Priority support", "Special recognition")),
 )
 
@@ -195,7 +195,7 @@ fun PremiumDialog(token: String, onClose: () -> Unit) {
                     androidx.compose.ui.res.painterResource(R.drawable.plan_header), contentDescription = "Nuvora Premium. Unlock more.",
                     modifier = Modifier.fillMaxWidth(), contentScale = androidx.compose.ui.layout.ContentScale.FillWidth,
                 )
-                Text("💎 Premium chatting is free for everyone. Choose a plan for exclusive badges and more.",
+                Text("💎 Messaging stays free. Premium adds profile identity, extra customization and supporter perks.",
                     color = Color(0xFFEAF0FF), modifier = Modifier.padding(16.dp))
                 plans.forEach { plan ->
                     val mine = Membership.tier == plan.key
@@ -228,10 +228,10 @@ fun PremiumDialog(token: String, onClose: () -> Unit) {
                     }
                 }
                 Column(Modifier.padding(16.dp)) {
-                    Text("How it works", color = Color(0xFF29D3FF), fontSize = 18.sp)
+                    Text("Your upgrade journey", color = Cyan, fontSize = 18.sp, fontWeight = FontWeight.Bold)
                     listOf("Choose a plan", "NUVORA Assistant sends you payment details", "We verify your payment", "Your badge is activated")
                         .forEachIndexed { index, step -> Text("${index + 1}.  $step", color = Color.White, modifier = Modifier.padding(top = 6.dp)) }
-                    if (result.isNotEmpty()) Text(result, color = Color(0xFF29D3FF), modifier = Modifier.padding(top = 10.dp))
+                    if (result.isNotEmpty()) Text(result, color = Color(0xFF35DFFF), modifier = Modifier.padding(top = 10.dp))
                 }
             }
         }

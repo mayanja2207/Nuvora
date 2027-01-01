@@ -37,7 +37,7 @@ fun AccountSecurity(token: String, onDeleted: () -> Unit) {
                     OutlinedTextField(again, { again = it }, label = { Text("Repeat new password") }, visualTransformation = PasswordVisualTransformation())
                     Text("At least 6 characters, including a symbol.", fontSize = 12.sp)
                 }
-                if (message.isNotEmpty()) Text(message, color = Color(0xFF29D3FF))
+                if (message.isNotEmpty()) Text(message, color = Color(0xFF35DFFF))
             }
         },
         confirmButton = {

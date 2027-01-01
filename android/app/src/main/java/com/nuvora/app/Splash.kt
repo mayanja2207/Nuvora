@@ -34,8 +34,8 @@ private fun DrawnSplash() {
         Text("— PREMIUM —", color = Color(0xFFFFC83D), fontWeight = FontWeight.Bold)
         Text("Connect Beyond Limits", color = Color(0xFFEAF0FF))
         Spacer(Modifier.height(40.dp))
-        CircularProgressIndicator(color = Color(0xFF29D3FF))
+        CircularProgressIndicator(color = Color(0xFF35DFFF))
         Spacer(Modifier.height(48.dp))
-        Text("Powered by NOOR MODZ", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+        Text("Powered by NOOR MODZ", color = Color(0xFFAAB8DD), fontSize = 12.sp)
     }
 }

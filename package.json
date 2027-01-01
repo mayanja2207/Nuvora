@@ -1,6 +1,6 @@
 {
   "name": "nuvora",
-  "version": "1.0.0",
+  "version": "42.1.0",
   "private": true,
   "type": "module",
   "description": "Native Android messaging app with an app-only API",
