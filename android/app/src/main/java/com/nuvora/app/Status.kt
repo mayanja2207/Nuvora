@@ -152,7 +152,7 @@ fun StatusPage(token: String, people: List<Pair<String, String>>, onReply: (Stri
                 Text("All updates", color = Ink, fontSize = 17.sp, modifier = Modifier.padding(vertical = 12.dp))
             }
             items(feed, key = { "row" + it.getString("id") }) { item ->
-                Row(Modifier.fillMaxWidth().clickable { open = item }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().neonCard().clickable { open = item }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ring(item.getString("name"))
                     Spacer(Modifier.width(12.dp))
                     Column {

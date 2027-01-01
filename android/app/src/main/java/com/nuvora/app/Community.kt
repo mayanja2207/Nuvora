@@ -70,7 +70,7 @@ fun CommunitiesPage(token: String, groups: List<Pair<String, String>>, channels:
         listOf("Your communities" to true, "Discover" to false).forEach { (title, joined) ->
             Text(title, color = Color.White, fontSize = 17.sp, modifier = Modifier.padding(top = 14.dp))
             list.filter { it.getBoolean("joined") == joined && (filter.isEmpty() || it.optString("category") == filter) }.forEach { item ->
-                Row(Modifier.fillMaxWidth().clickable { if (joined) run { open = JSONObject(communityCall(token, "/" + item.getString("id"))) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().neonCard().clickable { if (joined) run { open = JSONObject(communityCall(token, "/" + item.getString("id"))) } }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Ring(item.getString("name"))
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {

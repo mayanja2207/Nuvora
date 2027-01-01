@@ -34,7 +34,7 @@ private fun ReportForm(label: String, onSubmit: suspend (String) -> String) {
     var result by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     OutlinedTextField(text, { text = it.take(2000) }, Modifier.fillMaxWidth(), label = { Text(label) }, minLines = 3)
-    Button(enabled = !busy && text.trim().length >= 10, onClick = {
+    Button(modifier = Modifier.fillMaxWidth().height(50.dp), enabled = !busy && text.trim().length >= 10, onClick = {
         busy = true
         scope.launch {
             result = try { onSubmit(text.trim()).also { text = "" } }
@@ -42,7 +42,7 @@ private fun ReportForm(label: String, onSubmit: suspend (String) -> String) {
             catch (e: Exception) { e.message ?: "Couldn't send. Try again." }
             busy = false
         }
-    }) { Text("Send report") }
+    }) { Text("➤  Send Report") }
     if (result.isNotEmpty()) Text(result, fontSize = 13.sp)
 }
 
@@ -60,7 +60,13 @@ fun ReportProblem(token: String) {
             }
         }
     }
-    Text("Report a problem", color = Color.White, fontSize = 16.sp)
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(
+            androidx.compose.ui.res.painterResource(R.drawable.nuvora_logo), contentDescription = null, modifier = Modifier.size(96.dp),
+        )
+        Text("Something not working?", color = Color.White, fontSize = 20.sp)
+        Text("Tell us about the issue and help us improve NUVORA.", color = Color(0xFFA6B5D8), fontSize = 12.sp)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         listOf("Bug", "Login", "Messaging", "Safety").forEach { TextButton(onClick = { category = it }) { Text((if (category == it) "● " else "") + it, fontSize = 12.sp) } }
     }

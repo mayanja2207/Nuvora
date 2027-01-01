@@ -106,3 +106,8 @@ fun Ring(name: String) {
         contentAlignment = Alignment.Center,
     ) { Text(name.take(1).uppercase(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
 }
+
+/** The glowing list card used across the screens. */
+fun Modifier.neonCard(): Modifier = padding(vertical = 4.dp)
+    .background(Color(0xD90E1438), RoundedCornerShape(18.dp))
+    .border(1.dp, Color(0x664A5CFF), RoundedCornerShape(18.dp))

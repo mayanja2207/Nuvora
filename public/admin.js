@@ -37,8 +37,6 @@ async function loadUsers() {
   try {
     const users = await adminApi("/api/admin/users");
     document.querySelector("#admin-user-count").textContent = users.length;
-    document.querySelector("#stat-users").textContent = users.length.toLocaleString();
-    document.querySelector("#stat-online").textContent = users.filter((user) => user.online).length.toLocaleString();
     for (const user of users) {
       const row = document.createElement("article");
       row.className = "admin-user";
@@ -146,8 +144,6 @@ async function loadReports() {
   try {
     const reports = await adminApi("/api/admin/reports");
     document.querySelector("#admin-report-count").textContent = reports.length;
-    document.querySelector("#stat-reports").textContent =
-      reports.filter((report) => !["closed", "resolved"].includes(String(report.status).toLowerCase())).length.toLocaleString();
     for (const report of reports) {
       const item = document.createElement("article");
       item.className = "admin-report";
@@ -198,9 +194,8 @@ async function loadResetRequests() {
   container.replaceChildren();
   try {
     const requests = await adminApi("/api/admin/password-reset-requests");
-    const pendingCount = requests.filter((request) => request.status === "pending").length;
-    document.querySelector("#reset-request-count").textContent = pendingCount;
-    document.querySelector("#stat-recovery").textContent = pendingCount.toLocaleString();
+    document.querySelector("#reset-request-count").textContent =
+      requests.filter((request) => request.status === "pending").length;
     for (const request of requests) {
       const card = document.createElement("article");
       card.className = "admin-report";
@@ -608,41 +603,100 @@ spacesButton.addEventListener("click", showSpaces);
     ["System health", [panel], () => healthButton.click()],
     ["Audit log", [auditList], () => auditButton.click()],
   ];
-  const nav = make("nav", { className: "admin-tabs" });
+  const icons = {
+    "Upgrade requests": "M12 2c4 2 6 6 5 11l3 3v4l-5-2H9l-5 2v-4l3-3C6 8 8 4 12 2zm0 6a2 2 0 100 4 2 2 0 000-4z",
+    "Assistant": "M11 2h2v3h5a3 3 0 013 3v9a3 3 0 01-3 3H6a3 3 0 01-3-3V8a3 3 0 013-3h5zM8 11a2 2 0 100 4 2 2 0 000-4zm8 0a2 2 0 100 4 2 2 0 000-4z",
+    "Announcement": "M3 10v4h4l8 5V5L7 10zM18 8a5 5 0 010 8z",
+    "People": "M9 4a4 4 0 100 8 4 4 0 000-8zM1 20c0-4 4-6 8-6s8 2 8 6zM17 5a3 3 0 110 7 3 3 0 010-7zm1 9c3 0 5 2 5 6h-4c0-2-1-4-2-5z",
+    "User reports": "M5 2h10l5 5v15H5zM8 11h9v2H8zm0 4h9v2H8z",
+    "Problem reports": "M12 2l11 19H1zM11 9v6h2V9zm0 8v2h2v-2z",
+    "Password recovery": "M7 10V7a5 5 0 0110 0v3h2v12H5V10zm2 0h6V7a3 3 0 00-6 0z",
+    "Plans": "M3 18l-1-11 5 4 5-8 5 8 5-4-1 11zM3 20h18v2H3z",
+    "Groups & channels": "M2 4h20v13H9l-7 5zM7 9v3h2V9zm4 0v3h2V9zm4 0v3h2V9z",
+    "System health": "M12 21C5 15 2 12 2 8a5 5 0 0110-2 5 5 0 0110 2c0 4-3 7-10 13z",
+    "Audit log": "M10 3a7 7 0 015.6 11.2l5.6 5.6-1.4 1.4-5.6-5.6A7 7 0 1110 3zm0 2a5 5 0 100 10 5 5 0 000-10z",
+  };
+  const notes = {
+    "Upgrade requests": "View and manage requests", "Assistant": "Chat with your users", "Announcement": "Send official updates",
+    "People": "Manage users and members", "User reports": "View detailed reports", "Problem reports": "Handle user issues",
+    "Password recovery": "Reset user passwords", "Plans": "Manage paid plans", "Groups & channels": "Manage groups and channels",
+    "System health": "Check platform status", "Audit log": "View admin actions",
+  };
+  const icon = (title) => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    const shape = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    shape.setAttribute("d", icons[title]);
+    shape.setAttribute("fill-rule", "evenodd");
+    svg.append(shape);
+    return svg;
+  };
+
   error.before(requestsView, assistantView, newsView, plansView, panel, auditList);
-  document.querySelector(".admin-disclosure").after(nav);
   const all = new Set(sections.flatMap(([, parts]) => parts));
-  const open = (title, parts, load, button) => {
+  const stats = make("div", { className: "admin-stats" });
+  const tiles = make("div", { className: "admin-tiles" });
+  const pendingList = make("div");
+  const pending = make("section", { className: "admin-panel" }, make("h2", { textContent: "Upgrade requests" }), pendingList);
+  const home = [stats, tiles, pending, document.querySelector(".admin-disclosure")];
+  const back = button("‹ Home", () => goHome());
+  back.classList.add("admin-back");
+  document.querySelector(".admin-disclosure").after(stats, tiles, pending);
+  document.querySelector(".admin-heading").after(back);
+
+  const openSection = (parts, load) => {
     all.forEach((part) => part.classList.toggle("hidden", !parts.includes(part)));
-    nav.querySelectorAll("button").forEach((other) => other.classList.toggle("active", other === button));
+    home.forEach((part) => part.classList.add("hidden"));
+    back.classList.remove("hidden");
     error.textContent = "";
     load?.();
+    window.scrollTo(0, 0);
   };
   for (const [title, parts, load] of sections) {
-    const button = make("button", { type: "button", textContent: title });
-    button.addEventListener("click", () => open(title, parts, load, button));
-    nav.append(button);
+    const tile = make("button", { type: "button", className: "admin-tile" });
+    tile.append(icon(title), make("span", {}, make("strong", { textContent: title }), make("small", { textContent: notes[title] })), make("i", { textContent: "›" }));
+    tile.addEventListener("click", () => openSection(parts, load));
+    tiles.append(tile);
   }
-  const [first, firstParts] = sections[0];
-  open(first, firstParts, undefined, nav.firstChild);
+
+  async function loadHome() {
+    try {
+      const health = await adminApi("/api/admin/health");
+      stats.replaceChildren(...[["Total users", health.users, "violet"], ["Active today", health.active_today, "green"],
+        ["Groups", health.groups, "blue"], ["Paid members", health.paid_members, "gold"]].map(([label, value, tone]) =>
+        make("div", { className: `admin-stat ${tone}` }, make("small", { textContent: label }), make("strong", { textContent: Number(value).toLocaleString() }))));
+      const requests = (await adminApi("/api/admin/plan-requests")).filter((item) => item.status === "pending");
+      pendingList.replaceChildren(...requests.slice(0, 5).map((item) => {
+        const line = make("p", { textContent: `@${item.username} asked for ${item.tier} ` });
+        for (const [label, approve] of [["Approve", true], ["Reject", false]]) {
+          const choice = button(label, async () => {
+            if (!window.confirm(`${label} @${item.username}? Approve only after payment arrives.`)) return;
+            try {
+              await adminApi(`/api/admin/plan-requests/${item.id}`, { method: "PATCH", body: JSON.stringify({ approve }) });
+              await loadHome();
+            } catch (problem) { report(pendingList, problem); }
+          });
+          choice.classList.add(approve ? "approve" : "reject");
+          line.append(choice);
+        }
+        return line;
+      }));
+      if (!requests.length) pendingList.textContent = "No pending upgrade requests.";
+    } catch (problem) {
+      // Before sign-in there is nothing to show.
+      pendingList.textContent = problem.message;
+    }
+  }
+  function goHome() {
+    all.forEach((part) => part.classList.add("hidden"));
+    home.forEach((part) => part.classList.remove("hidden"));
+    back.classList.add("hidden");
+    loadHome();
+  }
+  goHome();
+  // Refresh the home figures as soon as the dashboard is unlocked.
+  const dashboardElement = document.querySelector("#admin-dashboard");
+  new MutationObserver(() => {
+    if (!dashboardElement.classList.contains("hidden")) goHome();
+  }).observe(dashboardElement, { attributes: true, attributeFilter: ["class"] });
 })();
-
-const dateLabel = document.querySelector("#admin-current-date");
-if (dateLabel) dateLabel.textContent = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-}).format(new Date());
-
-document.querySelector("#admin-quick-grid")?.addEventListener("click", (event) => {
-  const tile = event.target.closest("[data-admin-page]");
-  if (!tile) return;
-  const target = tile.dataset.adminPage;
-  const navButton = [...document.querySelectorAll(".admin-tabs button")]
-    .find((button) => button.textContent === target);
-  navButton?.click();
-  document.querySelector(".admin-workspace")?.scrollIntoView({ behavior: "smooth", block: "start" });
-});
-
-document.querySelector("#admin-menu-toggle")?.addEventListener("click", () => {
-  document.querySelector(".admin-tabs")?.scrollIntoView({ behavior: "smooth", block: "center" });
-});

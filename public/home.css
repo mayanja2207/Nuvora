@@ -9,4 +9,5 @@ li { margin-bottom: 10px; }
 .plan { border: 1px solid #343f80; border-radius: 18px; padding: 4px 18px 10px; margin-top: 18px; background: #10163a; }
 .elite { border-color: #ffc83d; }
 .price { color: #ffc83d; font-size: 1.4rem; font-weight: 800; margin: 0; }
+a { color: #7fe3ff; }
 footer { text-align: center; margin-top: 32px; color: #a6b5d8; }

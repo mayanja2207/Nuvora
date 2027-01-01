@@ -53,7 +53,7 @@ object Prefs {
         pinned = if (id in pinned) pinned - id else pinned + id
         store(context).edit().putStringSet("pinned", pinned).apply()
     }
-    fun wallpaper() = wallpapers[wallpaperIndex.coerceIn(0, wallpapers.lastIndex)]
+    fun wallpaper() = if (wallpaperIndex == 0) Color.Transparent else wallpapers[wallpaperIndex.coerceIn(0, wallpapers.lastIndex)]
 
     @Composable
     fun WallpaperPicker() {

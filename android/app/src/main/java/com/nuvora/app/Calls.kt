@@ -340,7 +340,7 @@ fun CallLogPage(onOpen: (String, String) -> Unit) {
             val entry = items[index]
             val peer = entry.optString("peer")
             val missed = entry.getBoolean("incoming") && !entry.getBoolean("answered")
-            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().neonCard().padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Ring(entry.getString("name"))
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {

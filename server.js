@@ -1419,6 +1419,8 @@ app.get("/api/admin/health", requireAdmin, async (_req, res, next) => {
       `SELECT (SELECT COUNT(*)::int FROM users) AS users,
               (SELECT COUNT(*)::int FROM users WHERE last_seen_at > NOW() - INTERVAL '1 day') AS active_today,
               (SELECT COUNT(*)::int FROM native_inbox) AS waiting_messages,
+              (SELECT COUNT(*)::int FROM chat_groups) AS groups,
+              (SELECT COUNT(*)::int FROM users WHERE tier <> 'free') AS paid_members,
               (SELECT COALESCE(SUM(octet_length(data)), 0)::bigint FROM native_files) AS file_bytes,
               pg_database_size(current_database()) AS database_bytes`);
     res.json({

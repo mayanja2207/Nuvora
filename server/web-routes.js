@@ -3,6 +3,7 @@ import path from "node:path";
 const publicAssets = new Map([
   ["/sw.js", "sw.js"],
   ["/home.css", "home.css"],
+  ["/privacy.html", "privacy.html"],
   ["/hero.jpg", "hero.jpg"],
   ["/admin.js", "admin.js"],
   ["/styles.css", "styles.css"],

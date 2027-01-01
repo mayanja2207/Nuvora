@@ -1,122 +1,80 @@
 <!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#080512">
-  <meta name="application-name" content="NUVORA">
-  <meta name="robots" content="noindex, nofollow">
-  <meta property="og:title" content="NUVORA Admin Control Room">
-  <meta property="og:image" content="/app-icon-512.png">
-  <link rel="icon" href="/favicon.png" type="image/png">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="stylesheet" href="/styles.css">
-  <title>NUVORA · Admin Control Room</title>
-</head>
-<body class="admin-body">
-  <main class="admin-shell">
-    <header class="admin-topbar">
-      <div class="admin-brand-row">
-        <button class="admin-menu-button" id="admin-menu-toggle" type="button" aria-label="Toggle navigation">☰</button>
-        <a class="brand admin-brand" href="/adminxtream">
-          <img class="brand-mark" src="/app-icon-192.png" alt="NUVORA">
-          <span><strong>NUVORA</strong><small>ADMIN CONTROL ROOM</small></span>
-        </a>
-      </div>
-      <div class="admin-top-actions">
-        <span class="admin-live"><i></i> Admin session</span>
-        <span class="admin-avatar" aria-hidden="true">N</span>
-        <button id="admin-logout" class="button quiet admin-lock-button" type="button">⌑ Lock dashboard</button>
-      </div>
-    </header>
-
-    <section id="admin-login" class="admin-login">
-      <div class="admin-login-card">
-        <div class="admin-lock">♛</div>
-        <p class="eyebrow">SECURE ADMINISTRATOR ACCESS</p>
-        <h1>Welcome to NUVORA</h1>
-        <p class="subtle">Sign in with the three credentials configured in your Render environment.</p>
-        <form id="admin-login-form" class="stack">
-          <label for="admin-phone">Authorized phone number</label>
-          <input id="admin-phone" type="tel" autocomplete="tel" required>
-          <label for="admin-email">Authorized email</label>
-          <input id="admin-email" type="email" autocomplete="email" required>
-          <label for="admin-key">Admin key</label>
-          <input id="admin-key" type="password" autocomplete="current-password" required>
-          <button class="button primary" type="submit">Unlock control room <span aria-hidden="true">→</span></button>
-          <p id="admin-login-error" class="error-message" role="alert"></p>
-        </form>
-        <p class="admin-login-foot">Protected session · Keep all administrator credentials private.</p>
-      </div>
-    </section>
-
-    <section id="admin-dashboard" class="admin-dashboard hidden">
-      <section class="admin-hero">
-        <div class="admin-hero-copy">
-          <p class="eyebrow">✦ NUVORA CONTROL ROOM</p>
-          <h1>Community <span>Overview</span></h1>
-          <p>Monitor, manage and protect your NUVORA community.</p>
-          <div class="admin-hero-meta"><span class="admin-live"><i></i> Secure session active</span><span id="admin-current-date"></span></div>
-        </div>
-        <div class="admin-hero-mark" aria-hidden="true">N<sup>♛</sup></div>
-      </section>
-
-      <div class="admin-disclosure"><strong>🔐 Message access:</strong> Native Android messages use end-to-end encryption and cannot be read here. Legacy web message records may remain server-stored. This panel only displays data exposed by the existing administrator APIs.</div>
-
-      <section class="admin-stat-grid" aria-label="Community statistics">
-        <article class="admin-stat stat-users"><span class="admin-stat-icon">♟</span><span class="admin-stat-label">Registered users</span><strong id="stat-users">—</strong><small>Accounts returned by admin API</small></article>
-        <article class="admin-stat stat-online"><span class="admin-stat-icon">●</span><span class="admin-stat-label">Online now</span><strong id="stat-online">—</strong><small>Current presence snapshot</small></article>
-        <article class="admin-stat stat-reports"><span class="admin-stat-icon">⚑</span><span class="admin-stat-label">User reports</span><strong id="stat-reports">—</strong><small>Reports awaiting review</small></article>
-        <article class="admin-stat stat-recovery"><span class="admin-stat-icon">⌑</span><span class="admin-stat-label">Recovery requests</span><strong id="stat-recovery">—</strong><small>Pending identity checks</small></article>
-      </section>
-
-      <section class="admin-quick-section">
-        <div class="admin-section-heading"><div><p class="eyebrow">ADMIN WORKSPACE</p><h2>Management pages</h2><p>Choose a workspace to manage one part of the platform.</p></div><span class="admin-version">♛ NUVORA V38</span></div>
-        <div class="admin-quick-grid" id="admin-quick-grid">
-          <button type="button" data-admin-page="Upgrade requests"><b>🚀</b><span><strong>Upgrade requests</strong><small>Review plan applications</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Assistant"><b>🤖</b><span><strong>Assistant</strong><small>Review and reply to users</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Announcement"><b>📣</b><span><strong>Announcements</strong><small>Send official updates</small></span><i>›</i></button>
-          <button type="button" data-admin-page="People"><b>👥</b><span><strong>People</strong><small>Manage user accounts</small></span><i>›</i></button>
-          <button type="button" data-admin-page="User reports"><b>📊</b><span><strong>User reports</strong><small>Review submitted reports</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Problem reports"><b>⚠</b><span><strong>Problem reports</strong><small>Track support issues</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Password recovery"><b>🔐</b><span><strong>Password recovery</strong><small>Verify account recovery</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Plans"><b>♛</b><span><strong>Plans & members</strong><small>Manage verified subscriptions</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Groups & channels"><b>➤</b><span><strong>Groups & channels</strong><small>Review and suspend spaces</small></span><i>›</i></button>
-          <button type="button" data-admin-page="System health"><b>♥</b><span><strong>System health</strong><small>Inspect service status</small></span><i>›</i></button>
-          <button type="button" data-admin-page="Audit log"><b>▤</b><span><strong>Audit log</strong><small>Review administrator actions</small></span><i>›</i></button>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#090d2a">
+    <meta name="application-name" content="NUVORA">
+    <meta name="robots" content="noindex, nofollow">
+    <meta property="og:title" content="NUVORA Admin">
+    <meta property="og:image" content="/app-icon-512.png">
+    <link rel="icon" href="/favicon.png" type="image/png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+    <link rel="stylesheet" href="/styles.css">
+    <title>NUVORA · Admin</title>
+  </head>
+  <body class="admin-body">
+    <main class="admin-shell">
+      <header class="admin-topbar">
+        <a class="brand" href="/adminxtream"><img class="brand-mark" src="/app-icon-192.png" alt=""><span>NUVORA · <b>Admin</b></span></a>
+        <span class="admin-badge">● Online</span>
+      </header>
+      <section id="admin-login" class="admin-login">
+        <div class="admin-login-card">
+          <div class="admin-lock">⌑</div>
+          <p class="eyebrow">RESTRICTED AREA</p>
+          <h1>Admin access</h1>
+          <p class="subtle">All three factors must match server configuration.</p>
+          <form id="admin-login-form" class="stack">
+            <label for="admin-phone">Authorized phone number</label>
+            <input id="admin-phone" type="tel" autocomplete="tel" required>
+            <label for="admin-email">Authorized email</label>
+            <input id="admin-email" type="email" autocomplete="email" required>
+            <label for="admin-key">Admin key</label>
+            <input id="admin-key" type="password" autocomplete="current-password" required>
+            <button class="button primary" type="submit">Unlock dashboard <span aria-hidden="true">→</span></button>
+            <p id="admin-login-error" class="error-message" role="alert"></p>
+          </form>
         </div>
       </section>
-
-      <section class="admin-workspace">
-        <div class="admin-workspace-heading"><div><p class="eyebrow">ACTIVE WORKSPACE</p><h2>Administration</h2></div><span class="admin-workspace-hint">Select a page above to open its tools</span></div>
+      <section id="admin-dashboard" class="admin-dashboard hidden">
+        <div class="admin-heading">
+          <div><p class="eyebrow">NUVORA CONTROL ROOM</p><h1>Community <b>Overview</b></h1><p class="subtle">Monitor, manage and grow your NUVORA community</p></div>
+          <button id="admin-logout" class="button quiet" type="button">Lock dashboard</button>
+        </div>
+        <div class="admin-disclosure"><strong>Message access:</strong> messages from the Android app are end-to-end encrypted and cannot be read here. Older web messages are stored on the server. Keep the phone, email, and admin key private.</div>
         <div class="admin-columns">
           <section class="admin-panel">
             <div class="admin-panel-heading"><div><h2>People</h2><p>Recently active NUVORA accounts</p></div><span id="admin-user-count" class="count-pill">0</span></div>
             <div id="admin-users" class="admin-users"></div>
           </section>
           <section class="admin-panel admin-messages-panel">
-            <div class="admin-panel-heading"><div><h2 id="admin-message-title">Conversations</h2><p id="admin-message-subtitle">Choose a person to review available legacy messages</p></div></div>
-            <div id="admin-messages" class="admin-messages"><div class="admin-empty">Select an account to view available conversation records.</div></div>
+            <div class="admin-panel-heading"><div><h2 id="admin-message-title">Conversations</h2><p id="admin-message-subtitle">Choose a person to review their recent messages</p></div></div>
+            <div id="admin-messages" class="admin-messages"><div class="admin-empty">Select an account to view conversations.</div></div>
           </section>
         </div>
         <section class="admin-panel admin-reports-panel">
-          <div class="admin-panel-heading"><div><h2>User reports</h2><p>Review reports and reply to the reporter</p></div><span id="admin-report-count" class="count-pill">0</span></div>
+          <div class="admin-panel-heading">
+            <div><h2>User reports</h2><p>Review reports and reply directly to the reporter</p></div>
+            <span id="admin-report-count" class="count-pill">0</span>
+          </div>
           <div id="admin-reports" class="admin-reports"></div>
         </section>
         <section class="admin-panel admin-reports-panel">
-          <div class="admin-panel-heading"><div><h2>Password recovery</h2><p>Verify identity through a trusted contact channel before issuing a code.</p></div><span id="reset-request-count" class="count-pill">0</span></div>
+          <div class="admin-panel-heading">
+          <div><h2>Password recovery</h2><p>Codes expire after 24 hours. Verify identity through a trusted contact channel.</p></div>
+            <span id="reset-request-count" class="count-pill">0</span>
+          </div>
           <div id="reset-requests" class="admin-reports"></div>
         </section>
         <section class="admin-panel admin-reports-panel">
-          <div class="admin-panel-heading"><div><h2>Problem reports</h2><p>Support requests sent from the Android app</p></div><span id="support-count" class="count-pill">0</span></div>
+          <div class="admin-panel-heading"><div><h2>Problem reports</h2><p>Sent from the app</p></div><span id="support-count" class="count-pill">0</span></div>
           <div class="support-scroll"><table class="support-table"><thead><tr><th>User</th><th>Type</th><th>Problem</th><th>Status</th><th>Reply</th><th>Assigned</th><th>Internal note</th><th></th></tr></thead><tbody id="support-rows"></tbody></table></div>
-          <button id="support-refresh" class="button quiet" type="button">Refresh reports</button>
+          <button id="support-refresh" class="button quiet" type="button">Load reports</button>
         </section>
+        <p id="admin-error" class="error-message" role="alert"></p>
       </section>
-      <p id="admin-error" class="error-message" role="alert"></p>
-      <footer class="admin-footer"><span>♛ NUVORA</span><span>Secure · Community · Control</span><span>V38 Admin</span></footer>
-    </section>
-  </main>
-  <script src="/admin.js" defer></script>
-</body>
+    </main>
+    <script src="/admin.js" defer></script>
+  </body>
 </html>

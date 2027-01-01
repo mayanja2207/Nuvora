@@ -14,6 +14,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Image
@@ -1501,7 +1502,11 @@ private fun HomeHub(
                     }
                 }
                 if (chatArea) Brand(Modifier.weight(1f))
-                else Text(if (tab == "Status") "Updates" else tab, color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                else Row(Modifier.weight(1f).padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Image(androidx.compose.ui.res.painterResource(R.drawable.nuvora_logo), contentDescription = null, modifier = Modifier.size(38.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (tab == "Status") "Updates" else tab, color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                }
                 HeaderIcon(R.drawable.ic_search, "Search") { tab = "Chats"; searchOpen = !searchOpen; query = "" }
                 HeaderIcon(R.drawable.ic_plus, "New") {
                     when (tab) {
@@ -2494,6 +2499,7 @@ private fun MessageBubble(message: LocalMessage) {
                         bottomStart = if (message.outgoing) 17.dp else 5.dp,
                     ),
                 )
+                .border(1.dp, if (message.outgoing) Color(0x66C084FC) else Color(0x664A5CFF), RoundedCornerShape(17.dp))
                 .padding(horizontal = 13.dp, vertical = 10.dp),
         ) {
             LinkedText(message.text, IceWhite, if (Prefs.bigText) 19.sp else 15.sp, if (Prefs.bigText) 25.sp else 20.sp)
@@ -2543,21 +2549,24 @@ private fun ProfileScreen(
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp)) {
             BackHeader("My profile", onBack)
             Spacer(Modifier.height(18.dp))
-            GlassCard {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.background(NeonBrush, CircleShape).padding(4.dp)) { PhotoAvatar(
+            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.background(NeonBrush, CircleShape).padding(4.dp)) {
+                    PhotoAvatar(
                         name = state.profile?.nickname ?: state.session?.nickname.orEmpty(),
                         photoUrl = state.profile?.photoUrl,
-                        size = 86.dp,
-                    ) }
-                    Spacer(Modifier.height(14.dp))
-                    Text(state.profile?.nickname ?: state.session?.nickname.orEmpty(), color = IceWhite, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                    Text("@${state.profile?.username ?: state.session?.username.orEmpty()}", color = SecondaryText)
-                    Spacer(Modifier.height(12.dp))
-                    PresenceLabel(state.profile?.online, state.profile?.lastSeenAt)
-                    Spacer(Modifier.height(12.dp))
-                    SecondaryButton("Change profile photo", state.busy) { imagePicker.launch("image/*") }
+                        size = 128.dp,
+                    )
                 }
+                Spacer(Modifier.height(14.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.profile?.nickname ?: state.session?.nickname.orEmpty(), color = IceWhite, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                    TierBadge(state.session?.id.orEmpty(), 28)
+                }
+                Text("@${state.profile?.username ?: state.session?.username.orEmpty()}", color = SecondaryText)
+                Spacer(Modifier.height(8.dp))
+                PresenceLabel(state.profile?.online, state.profile?.lastSeenAt)
+                Spacer(Modifier.height(16.dp))
+                PrimaryButton("Change profile photo", state.busy) { imagePicker.launch("image/*") }
             }
             Spacer(Modifier.height(14.dp))
             GlassCard {
@@ -2755,8 +2764,8 @@ private fun GroupRow(
     onClick: () -> Unit,
 ) {
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = isMember != null) { onClick() }
-            .padding(vertical = 8.dp),
+        Modifier.fillMaxWidth().neonCard().clickable(enabled = isMember != null) { onClick() }
+            .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PhotoAvatar(name, photoUrl, 48.dp)
@@ -2991,7 +3000,7 @@ private fun SecondaryButton(text: String, busy: Boolean, onClick: () -> Unit) {
 private fun GlassCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     Column(
         Modifier.fillMaxWidth()
-            .background(Panel.copy(alpha = 0.94f), RoundedCornerShape(21.dp))
+            .neonCard()
             .padding(17.dp),
         content = content,
     )
